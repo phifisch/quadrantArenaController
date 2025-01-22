@@ -1,0 +1,16 @@
+Steps necessary to clone this git repository and/or push/pull
+This repo is coordinated via the network shared drive (X:), so tht I can access it from my windows laptop and linux workstation in the lab.
+The network share can be accessed via SMB, but git can't handle smb connections.
+Workaround that kinda ruins the usability of git would be to manually copy files 
+from/to the shared drive whenever we do an operation like that.
+
+Here is a better solution for Linux (Manjaro)
+
+- mount the network drive using CIFS and the right credentials
+    sudo mount -t cifs -o username=bi1pjf //uosfstore.shef.ac.uk/shared/ <mount point>
+    mount point could be /run/media/Xdrive or ~/mnt
+- use git, e.g.: git clone <path-to-repo>
+- git might complain about "dubious ownership"
+    do as git suggests: addin git config --global --add safe.directory <path-to-repo/.git>
+    (I have doine that for the ~/mnt mount point to clone)
+
