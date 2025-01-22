@@ -14,3 +14,14 @@ Here is a better solution for Linux (Manjaro)
     do as git suggests: addin git config --global --add safe.directory <path-to-repo/.git>
     (I have doine that for the ~/mnt mount point to clone)
 
+
+For being able to push to the remote server version, we need to make it a bare repo
+Follow these steps to convert a repo into a bare repo. In our case with sudo
+    cd <repo>
+    mv .git ../<repo>.git # renaming just for clarity
+    cd ..
+    rm -fr <repo>
+    cd <repo>.git
+    git config --bool core.bare true
+
+
