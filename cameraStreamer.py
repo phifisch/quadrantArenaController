@@ -15,7 +15,7 @@ def initCamera():
         cameraNo = 0 # setting for lab computer
         cap = cv2.VideoCapture(cameraNo)
     else:
-        cameraNo = kwargs.get('cameraNo',1) #just guess the number for now, on my computer it is 1 (because 0 is webcam)
+        cameraNo = 1 #just guess the number for now, on my computer it is 1 (because 0 is webcam)
         cap = cv2.VideoCapture(cameraNo, cv2.CAP_DSHOW) #directShow backend needed instead of default
     if not cap.isOpened():
         print("Error opening camera. Check camera connection and port (e.g. by dmesg | tail).")
