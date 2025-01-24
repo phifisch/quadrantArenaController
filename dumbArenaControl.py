@@ -1,9 +1,12 @@
 # run a dumb experiment chain
+# -> actually significantly smarter now with threading
 from experiment1 import ArenaCommander
 import time
 import serial
 import os
 from datetime import datetime
+import threading
+from cameraStreamer import *
 from random import shuffle
 recordings_dir = '/home/linlab/Documents/quadrantArena/data'
 
@@ -71,15 +74,22 @@ def runExp():
 
 
 
-import threading
-from cameraStreamer import *
-
+## first way to run the experiment
+"""
 # initiate camera and record 
-cap = initCamera()
-# start_recording(cap)
-# recThread = threading.Thread(target=start_recording, args=(cap,))
-experThread = threading.Thread(target=runExp)
+# cap = initCamera()
+experThread = threading.Timer(5, target=runExp)
+# experThread.daemon = True #actually no, not when the experiment is run in child thread
 experThread.start()
-
+# daemon would be useful to run as the recording thread
 start_recording(cap)
+"""
+
+vrc = VideoRecorder()
+vrc.start_recording()
+
+time.sleep(2)
+
+runExp()
+
 

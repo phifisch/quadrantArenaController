@@ -4,7 +4,11 @@ import platform
 from datetime import datetime
 import os
 
-__all__ = ['initCamera', 'start_recording']
+import threading
+from queue import Queue
+
+
+__all__ = ['initCamera', 'start_recording', 'VideoRecorder']
 
 recordings_dir = '/home/linlab/Documents/quadrantArena/data'
 
@@ -59,6 +63,68 @@ def stream_video(cap: cv2.VideoCapture, out: cv2.VideoWriter ):
         cv2.destroyAllWindows()
 
 
-if __name__=='__main__':
-    cap = initCamera()
-    start_recording(cap)
+
+class VideoRecorder():
+    def __init__(self, **kwargs):
+        if platform.system()=='Linux':
+            # cameraNo = kwargs.get('cameraNo',0)
+            self.cameraNo = kwargs.get('cameraNo',0) # setting for lab computer
+            self.cap = cv2.VideoCapture(self.cameraNo)
+        else:
+            self.cameraNo = kwargs.get('cameraNo',1) #just guess the number for now, on my computer it is 1 (because 0 is webcam)
+            self.cap = cv2.VideoCapture(self.cameraNo, cv2.CAP_DSHOW) #directShow backend needed instead of default
+        if not self.cap.isOpened():
+            print("Error opening camera. Check camera connection and port (e.g. by dmesg | tail).")
+            raise ValueError(
+                f"Error opening camera channel {self.cameraNo}. Check camera connection and port.")
+        # reading a single frame from vcap stream for initializing 
+        grabbed,frame = self.cap.read()
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M")
+
+        self.writer = cv2.VideoWriter(
+        os.path.join(recordings_dir, f'{timestamp}_ELPcam_arena_recording.mp4'),
+        cv2.VideoWriter_fourcc(*'mp4v'), int(self.cap.get(cv2.CAP_PROP_FPS)), (int(self.cap.get(cv2.CAP_PROP_FRAME_WIDTH)), 
+                                                                          int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT))))
+
+        self.buffer = Queue()
+
+        self.streamThread = threading.Thread(self.fetch_frame)
+        self.streamThread.daemon = True
+        self.writerThread = threading.Thread(self.record_video)
+        self.writerThread.daemon = True
+
+        self.isRunning = False
+
+    
+    def fetch_frame(self):
+        while self.isRunning:
+            ret, frame = self.cap.read()
+            self.buffer.put((datetime.now(),frame))
+        self.writerThread.join()
+        return
+    
+    def record_video(self):
+        font = cv2.FONT_HERSHEY_PLAIN 
+        while self.isRunning:
+            stamp, frame = self.buffer.get()
+            # add the time stamp into the frame
+            cv2.putText(frame, str(stamp)[11:], (20, 40), 
+                font, 1, (255, 255, 255), 1, cv2.LINE_AA) 
+            self.writer.write(frame)
+            self.buffer.task_done()
+        # finish writing buffer after stopping
+        while self.buffer:
+            stamp, frame = self.buffer.get()
+            # add the time stamp into the frame
+            cv2.putText(frame, str(stamp)[11:], (20, 40), 
+                font, 1, (255, 255, 255), 1, cv2.LINE_AA) 
+            self.writer.write(frame)
+            self.buffer.task_done()
+        return
+    
+    def start_recording(self):
+        self.isRunning = True
+        self.streamThread.start()
+        self.writerThread.start()
+        return
+
