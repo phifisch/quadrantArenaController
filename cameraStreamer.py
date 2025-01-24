@@ -89,15 +89,18 @@ class VideoRecorder():
         self.buffer = Queue()
 
         self.streamThread = threading.Thread(self.fetch_frame)
-        self.streamThread.daemon = True
+        # self.streamThread.daemon = True # non-daemonic thread for better cleanup, using threading.Event
         self.writerThread = threading.Thread(self.record_video)
-        self.writerThread.daemon = True
+        # self.writerThread.daemon = True # non-daemonic thread necessary for releasing, using threading.Event
 
-        self.isRunning = False
-
+        # self.isRunning = False
+        self.isStopped = threading.Event()
+        return
     
     def fetch_frame(self):
-        while self.isRunning:
+        # while self.isRunning:
+        while True:
+            if self.isStopped.is_set():     break
             ret, frame = self.cap.read()
             self.buffer.put((datetime.now(),frame))
         self.writerThread.join()
@@ -105,11 +108,13 @@ class VideoRecorder():
     
     def record_video(self):
         font = cv2.FONT_HERSHEY_PLAIN 
-        while self.isRunning:
+        # while self.isRunning:
+        while True:
+            if self.isStopped.is_set():     break
             stamp, frame = self.buffer.get()
             # add the time stamp into the frame
             cv2.putText(frame, str(stamp)[11:], (20, 40), 
-                font, 1, (255, 255, 255), 1, cv2.LINE_AA) 
+                font, 0.5, (255, 255, 255), 1, cv2.LINE_AA) 
             self.writer.write(frame)
             self.buffer.task_done()
         # finish writing buffer after stopping
@@ -123,8 +128,21 @@ class VideoRecorder():
         return
     
     def start_recording(self):
-        self.isRunning = True
+        # self.isRunning = True
+        self.isStopped.clear()
         self.streamThread.start()
         self.writerThread.start()
         return
 
+    def stop_recording(self):
+        # self.isRunning = False
+        self.isStopped.set()
+        self.streamThread.join()
+        self.writerThread.join()
+        self._cleanup()
+        return
+
+    def _cleanup(self):
+        self.cap.release()
+        self.writer.release()
+        return
