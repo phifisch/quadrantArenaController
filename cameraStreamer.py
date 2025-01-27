@@ -9,7 +9,7 @@ from queue import Queue # thread-safe data structure for frame buffer
 import signal # for exiting threads cleanly after keyboard interrupts
 
 
-__all__ = ['initCamera', 'start_recording', 'VideoRecorder']
+__all__ = ['initCamera', 'start_recording', 'VideoRecorder', 'recordings_dir']
 
 recordings_dir = '/home/linlab/Documents/quadrantArena/data'
 
@@ -30,15 +30,11 @@ def initCamera():
 
 
 def start_recording(cap: cv2.VideoCapture):
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-
-    # cap = initCamera()
-
     # create a VideoWriter object (out) to save the video.
     # We specify the output file path, the codec to use (mp4v),
     # the frames per second, and the frame size (both obtained from the video capture object).
     out = cv2.VideoWriter(
-        os.path.join(recordings_dir, f'{timestamp}_ELPcam_arena_recording.mp4'),
+        _get_output_filename(),
         cv2.VideoWriter_fourcc(*'mp4v'), int(cap.get(cv2.CAP_PROP_FPS)), (int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))))
 
     stream_video(cap, out)
@@ -64,6 +60,10 @@ def stream_video(cap: cv2.VideoCapture, out: cv2.VideoWriter ):
         cv2.destroyAllWindows()
 
 
+def _get_output_filename():
+    timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M")
+    return os.path.join(recordings_dir, f'{timestamp}_ELPcam_arena_recording.mp4')
+
 
 class VideoRecorder():
     def __init__(self, **kwargs):
@@ -80,10 +80,10 @@ class VideoRecorder():
                 f"Error opening camera channel {self.cameraNo}. Check camera connection and port.")
         # reading a single frame from vcap stream for initializing 
         grabbed,frame = self.cap.read()
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M")
 
+        self._out_filename = _get_output_filename()
         self.writer = cv2.VideoWriter(
-        os.path.join(recordings_dir, f'{timestamp}_ELPcam_arena_recording.mp4'),
+        self._out_filename,
         cv2.VideoWriter_fourcc(*'mp4v'), int(self.cap.get(cv2.CAP_PROP_FPS)), (int(self.cap.get(cv2.CAP_PROP_FRAME_WIDTH)), 
                                                                           int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT))))
 
@@ -99,6 +99,14 @@ class VideoRecorder():
         signal.signal(signal.SIGINT, self._handle_kb_interrupt)
         return
     
+    def set_recordings_dir(self, newdir):
+        global recordings_dir
+        recordings_dir = newdir
+        return
+    def get_recordings_dir(self):
+        global recordings_dir # explicit scope for ease of reading
+        return recordings_dir
+
     def fetch_frame(self):
         # while self.isRunning:
         while True:
@@ -143,6 +151,8 @@ class VideoRecorder():
 
     def stop_recording(self):
         # self.isRunning = False
+        if self.isStopped.is_set():
+            return
         self.isStopped.set()
         print("in Stop, joining threads")
         self.streamThread.join()
