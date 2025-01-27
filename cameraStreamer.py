@@ -105,7 +105,9 @@ class VideoRecorder():
             if self.isStopped.is_set():     break
             ret, frame = self.cap.read()
             self.buffer.put((datetime.now(),frame))
+        print("in fetch, joining writer thread")
         self.writerThread.join()
+        print("in fetch, writer thread joined")
         return
     
     def record_video(self):
@@ -120,12 +122,15 @@ class VideoRecorder():
             self.writer.write(frame)
             self.buffer.task_done()
         # finish writing buffer after stopping
-        while self.buffer:
-            stamp, frame = self.buffer.get()
+        print("emptying buffer at stopping")
+        print(f'buffer lenght {self.buffer.qsize()}')
+        while not self.buffer.empty(): # works only assuming no other thread can empty queue
+            stamp, frame = self.buffer.get(block=False) # to be safe, would raise Empty (and at least exit)
             # add the time stamp into the frame
             cv2.putText(frame, str(stamp)[11:], (20, 40), 
                 font, 1, (255, 255, 255), 1, cv2.LINE_AA) 
             self.writer.write(frame)
+            print('frame written, remaining',self.buffer.qsize())
             self.buffer.task_done()
         return
     
@@ -139,8 +144,11 @@ class VideoRecorder():
     def stop_recording(self):
         # self.isRunning = False
         self.isStopped.set()
+        print("in Stop, joining threads")
         self.streamThread.join()
+        print("in stop, stream thread joined")
         self.writerThread.join()
+        print("in stop, writer thread joined")
         self._cleanup()
         return
 

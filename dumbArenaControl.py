@@ -90,6 +90,8 @@ vrc.start_recording()
 
 time.sleep(2)
 
+vrc.stop_recording()
+
 runExp()
 
 
