@@ -88,9 +88,9 @@ class VideoRecorder():
 
         self.buffer = Queue()
 
-        self.streamThread = threading.Thread(self.fetch_frame)
+        self.streamThread = threading.Thread(target=self.fetch_frame)
         # self.streamThread.daemon = True # non-daemonic thread for better cleanup, using threading.Event
-        self.writerThread = threading.Thread(self.record_video)
+        self.writerThread = threading.Thread(target=self.record_video)
         # self.writerThread.daemon = True # non-daemonic thread necessary for releasing, using threading.Event
 
         # self.isRunning = False
