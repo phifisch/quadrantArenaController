@@ -5,7 +5,8 @@ from datetime import datetime
 import os
 
 import threading
-from queue import Queue
+from queue import Queue # thread-safe data structure for frame buffer 
+import signal # for exiting threads cleanly after keyboard interrupts
 
 
 __all__ = ['initCamera', 'start_recording', 'VideoRecorder']
@@ -95,6 +96,7 @@ class VideoRecorder():
 
         # self.isRunning = False
         self.isStopped = threading.Event()
+        signal.signal(signal.SIGINT, self._handle_kb_interrupt)
         return
     
     def fetch_frame(self):
@@ -145,4 +147,8 @@ class VideoRecorder():
     def _cleanup(self):
         self.cap.release()
         self.writer.release()
+        return
+    
+    def _handle_kb_interrupt(self, sig, _):
+        self.stop_recording()
         return
