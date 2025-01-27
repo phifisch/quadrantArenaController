@@ -7,6 +7,7 @@ import os
 import threading
 from queue import Queue # thread-safe data structure for frame buffer 
 import signal # for exiting threads cleanly after keyboard interrupts
+import logging
 
 
 __all__ = ['initCamera', 'start_recording', 'VideoRecorder', 'recordings_dir']
@@ -81,11 +82,12 @@ class VideoRecorder():
         # reading a single frame from vcap stream for initializing 
         grabbed,frame = self.cap.read()
 
-        self._out_filename = _get_output_filename()
+        self.out_filename = _get_output_filename()
         self.writer = cv2.VideoWriter(
-        self._out_filename,
+        self.out_filename,
         cv2.VideoWriter_fourcc(*'mp4v'), int(self.cap.get(cv2.CAP_PROP_FPS)), (int(self.cap.get(cv2.CAP_PROP_FRAME_WIDTH)), 
                                                                           int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT))))
+        self._logging_enabled = False
 
         self.buffer = Queue()
 
@@ -99,6 +101,14 @@ class VideoRecorder():
         signal.signal(signal.SIGINT, self._handle_kb_interrupt)
         return
     
+    def enable_logging(self):
+        self._logging_enabled = True
+        self.logger = logging.getLogger()
+        self.logger.setLevel(logging.INFO)
+        return
+    def disable_logging(self):
+        self._logging_enabled = False
+
     def set_recordings_dir(self, newdir):
         global recordings_dir
         recordings_dir = newdir
@@ -129,6 +139,8 @@ class VideoRecorder():
                 font, 0.5, (255, 255, 255), 1, cv2.LINE_AA) 
             self.writer.write(frame)
             self.buffer.task_done()
+            if self._logging_enabled:
+                self.logger.info(f'timestamp: {stamp}')
         # finish writing buffer after stopping
         print("emptying buffer at stopping")
         print(f'buffer lenght {self.buffer.qsize()}')

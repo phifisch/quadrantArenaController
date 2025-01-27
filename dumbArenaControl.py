@@ -8,8 +8,9 @@ from datetime import datetime
 import threading
 from cameraStreamer import *
 from random import shuffle
-recordings_dir = '/home/linlab/Documents/quadrantArena/data'
+import logging
 
+# recordings_dir = '/home/linlab/Documents/quadrantArena/data'
 
 
 def diagonal_experiment(nRepeats, pulseDuration, pauseDuration, intensities):
