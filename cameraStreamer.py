@@ -13,6 +13,15 @@ __all__ = ['initCamera', 'start_recording', 'VideoRecorder', 'recordings_dir']
 
 recordings_dir = '/home/linlab/Documents/quadrantArena/data'
 
+def _INTERRUPT(signum, frame): # a module level handler to end all threads upon interrupt
+    for vrc in VideoRecorder.__instances__: #static class variable
+        vrc.stop_recording()
+    # raise KeyboardInterrupt
+    signal.default_int_handler(signum, frame)
+
+signal.signal(signal.SIGINT, _INTERRUPT)
+
+
 # def initCamera(*_, **kwargs):
 def initCamera():
     if platform.system()=='Linux':
@@ -66,6 +75,7 @@ def _get_output_filename():
 
 
 class VideoRecorder():
+    __instances__ = [] # class static var to keep track of instances
     def __init__(self, **kwargs):
         if platform.system()=='Linux':
             # cameraNo = kwargs.get('cameraNo',0)
@@ -81,9 +91,9 @@ class VideoRecorder():
         # reading a single frame from vcap stream for initializing 
         grabbed,frame = self.cap.read()
 
-        self._out_filename = _get_output_filename()
+        self.out_filename = _get_output_filename()
         self.writer = cv2.VideoWriter(
-        self._out_filename,
+        self.out_filename,
         cv2.VideoWriter_fourcc(*'mp4v'), int(self.cap.get(cv2.CAP_PROP_FPS)), (int(self.cap.get(cv2.CAP_PROP_FRAME_WIDTH)), 
                                                                           int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT))))
 
@@ -96,7 +106,8 @@ class VideoRecorder():
 
         # self.isRunning = False
         self.isStopped = threading.Event()
-        signal.signal(signal.SIGINT, self._handle_kb_interrupt)
+        # signal.signal(signal.SIGINT, self._handle_kb_interrupt)
+        self.__instances__.append(self)
         return
     
     def set_recordings_dir(self, newdir):
@@ -167,6 +178,7 @@ class VideoRecorder():
         self.writer.release()
         return
     
-    def _handle_kb_interrupt(self, sig, _):
-        self.stop_recording()
-        return
+    # def _handle_kb_interrupt(self, sig, _):
+    #     self.stop_recording()
+    #     return
+
