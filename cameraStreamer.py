@@ -72,7 +72,7 @@ def stream_video(cap: cv2.VideoCapture, out: cv2.VideoWriter ):
 
 def _get_output_filename():
     timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M")
-    return os.path.join(recordings_dir, f'{timestamp}_ELPcam_arena_recording.mp4')
+    return os.path.join(recordings_dir, f'{timestamp}_ELPcam_arena_recording')
 
 
 class VideoRecorder():
@@ -90,12 +90,18 @@ class VideoRecorder():
             raise ValueError(
                 f"Error opening camera channel {self.cameraNo}. Check camera connection and port.")
         # reading a single frame from vcap stream for initializing 
+        self.videoformat = kwargs.get('fileformat', 'avi')
+        match self.videoformat:
+            case 'avi':
+                self.fourcc = 'MJPG'
+            case 'mp4':
+                self.fourcc = 'mp4v'
         grabbed,frame = self.cap.read()
 
-        self.out_filename = _get_output_filename()
+        self.out_filename = _get_output_filename() + '.' + self.videoformat
         self.writer = cv2.VideoWriter(
         self.out_filename,
-        cv2.VideoWriter_fourcc(*'mp4v'), int(self.cap.get(cv2.CAP_PROP_FPS)), (int(self.cap.get(cv2.CAP_PROP_FRAME_WIDTH)), 
+        cv2.VideoWriter_fourcc(*self.fourcc), int(self.cap.get(cv2.CAP_PROP_FPS)), (int(self.cap.get(cv2.CAP_PROP_FRAME_WIDTH)), 
                                                                           int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT))))
         self._logging_enabled = False
 
