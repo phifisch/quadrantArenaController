@@ -107,13 +107,11 @@ class VideoRecorder():
 
         self.buffer = Queue()
 
-        self.streamThread = threading.Thread(target=self.fetch_frame)
         # self.streamThread.daemon = True # non-daemonic thread for better cleanup, using threading.Event
-        self.writerThread = threading.Thread(target=self.record_video)
         # self.writerThread.daemon = True # non-daemonic thread necessary for releasing, using threading.Event
 
         # self.isRunning = False
-        self.isStopped = threading.Event()
+        self.isStopped = threading.Event() #initiate already although no thread are defined yet, to block some functions
         # signal.signal(signal.SIGINT, self._handle_kb_interrupt)
         self.__instances__.append(self)
         return
@@ -188,6 +186,8 @@ class VideoRecorder():
         return
     
     def start_recording(self):
+        self.streamThread = threading.Thread(target=self.fetch_frame)
+        self.writerThread = threading.Thread(target=self.record_video)
         # self.isRunning = True
         self.isStopped.clear()
         self.streamThread.start()
