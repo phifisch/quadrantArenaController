@@ -183,7 +183,7 @@ class VideoRecorder():
             self.writer.write(frame)
             self.buffer.task_done()
             if self._logging_enabled:
-                self.logger.info(f'timestamp: {stamp}')
+                self.logger.info(f'timestamp\t{stamp.strftime('%H:%M:%S.%f')}')
         # finish writing buffer after stopping
         print("emptying buffer at stopping")
         print(f'buffer lenght {self.buffer.qsize()}')
