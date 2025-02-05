@@ -117,7 +117,23 @@ class VideoRecorder():
         # signal.signal(signal.SIGINT, self._handle_kb_interrupt)
         self.__instances__.append(self)
         return
-    
+        
+    def get_camera_settings(self):
+        h = self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT)
+        w = self.cap.get(cv2.CAP_PROP_FRAME_WIDTH)
+        fps = self.cap.get(cv2.CAP_PROP_FPS)
+        return {'height':h, 'width':w, 'fps':fps}
+
+    def set_camera_resolution(self, w,h):
+        w = self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, w)
+        h = self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, h)
+        if not (w and h):
+            errStr = 'no success in setting acquisition parameters, maybe invalid settings?'
+            print(errStr)
+            if self._logging_enabled:
+                self.logger.warning(errStr)
+        return (w and h)
+
     def enable_logging(self):
         self._logging_enabled = True
         self.logger = logging.getLogger()
