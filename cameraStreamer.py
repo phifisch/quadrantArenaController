@@ -99,10 +99,8 @@ class VideoRecorder():
         grabbed,frame = self.cap.read()
 
         self.out_filename = _get_output_filename() + '.' + self.videoformat
-        self.writer = cv2.VideoWriter(
-        self.out_filename,
-        cv2.VideoWriter_fourcc(*self.fourcc), int(self.cap.get(cv2.CAP_PROP_FPS)), (int(self.cap.get(cv2.CAP_PROP_FRAME_WIDTH)), 
-                                                                          int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT))))
+        self._create_updated_writer()
+
         self._logging_enabled = False
 
         self.buffer = Queue()
@@ -115,7 +113,16 @@ class VideoRecorder():
         # signal.signal(signal.SIGINT, self._handle_kb_interrupt)
         self.__instances__.append(self)
         return
-        
+
+    def _create_updated_writer(self):
+        self.writer.release()
+        # keep the same old name or we create a disjoint from the log file name
+        self.writer = cv2.VideoWriter(
+            self.out_filename,
+            cv2.VideoWriter_fourcc(*self.fourcc), 
+            int(self.cap.get(cv2.CAP_PROP_FPS)), (int(self.cap.get(cv2.CAP_PROP_FRAME_WIDTH)), 
+            int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT))))
+
     def get_camera_settings(self):
         h = self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT)
         w = self.cap.get(cv2.CAP_PROP_FRAME_WIDTH)
@@ -130,6 +137,8 @@ class VideoRecorder():
             print(errStr)
             if self._logging_enabled:
                 self.logger.warning(errStr)
+        else:
+            self._create_updated_writer()
         return (w and h)
 
     def enable_logging(self):
