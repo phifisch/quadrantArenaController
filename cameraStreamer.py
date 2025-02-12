@@ -101,7 +101,9 @@ class VideoRecorder():
         
         self.out_filename = _get_output_filename() + '.' + self.videoformat
         self._create_updated_writer()
-        self.set_camera_resolution(1280, 720)
+        # self.set_camera_resolution(640, 360) # default, stated for reference, gives 260 fps
+        # self.set_camera_resolution(1280, 720) # gives 120 fps
+        self.set_camera_resolution(1920, 1280) # 60? fps
 
         self._logging_enabled = False
 
