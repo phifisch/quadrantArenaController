@@ -126,7 +126,8 @@ class VideoRecorder():
             self.out_filename,
             cv2.VideoWriter_fourcc(*self.fourcc), 
             int(self.cap.get(cv2.CAP_PROP_FPS)), (int(self.cap.get(cv2.CAP_PROP_FRAME_WIDTH)), 
-            int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT))))
+            int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT))), 
+            0 ) #0 for grayscale video
     
     def get_camera_settings(self):
         h = self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT)
@@ -167,7 +168,7 @@ class VideoRecorder():
         while True:
             if self.isStopped.is_set():     break
             ret, frame = self.cap.read()
-            self.buffer.put((datetime.now(),frame))
+            self.buffer.put((datetime.now(), cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)))
         print("in fetch, joining writer thread")
         self.writerThread.join()
         print("in fetch, writer thread joined")
@@ -175,28 +176,30 @@ class VideoRecorder():
     
     def record_video(self):
         font = cv2.FONT_HERSHEY_PLAIN 
+        writer = self.writer # reassign for slight performance gain
+        buffer = self.buffer # reassign for slight performance gain
         # while self.isRunning:
         while True:
             if self.isStopped.is_set():     break
-            stamp, frame = self.buffer.get()
+            stamp, frame = buffer.get()
             # add the time stamp into the frame
             cv2.putText(frame, str(stamp)[11:], (20, 40), 
                 font, 0.5, (255, 255, 255), 1, cv2.LINE_AA) 
-            self.writer.write(frame)
-            self.buffer.task_done()
+            writer.write(frame)
+            buffer.task_done()
             if self._logging_enabled:
                 self.logger.info(f'timestamp\t{stamp.strftime('%H:%M:%S.%f')}')
         # finish writing buffer after stopping
         print("emptying buffer at stopping")
-        print(f'buffer lenght {self.buffer.qsize()}')
-        while not self.buffer.empty(): # works only assuming no other thread can empty queue
-            stamp, frame = self.buffer.get(block=False) # to be safe, would raise Empty (and at least exit)
+        print(f'buffer lenght {buffer.qsize()}')
+        while not buffer.empty(): # works only assuming no other thread can empty queue
+            stamp, frame = buffer.get(block=False) # to be safe, would raise Empty (and at least exit)
             # add the time stamp into the frame
             cv2.putText(frame, str(stamp)[11:], (20, 40), 
                 font, 1, (255, 255, 255), 1, cv2.LINE_AA) 
-            self.writer.write(frame)
-            print('frame written, remaining',self.buffer.qsize())
-            self.buffer.task_done()
+            writer.write(frame)
+            print('frame written, remaining',buffer.qsize())
+            buffer.task_done()
         return
     
     def start_recording(self):
