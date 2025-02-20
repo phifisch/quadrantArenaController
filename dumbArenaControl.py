@@ -110,7 +110,7 @@ def test_exp_with_logging(comm):
     return
 
 def run(exp_fun: callable):
-    try:
+    """try:
         ac = ArenaCommander('/dev/ttyACM0')
         ac.open()
         # ac.close()
@@ -122,7 +122,9 @@ def run(exp_fun: callable):
             ac.open()
             # ac.close()
         except FileNotFoundError as e:
-            raise e
+            raise e"""
+    ac = ArenaCommander()
+    ac.open()
     exp_fun(ac)
     ac.close()
     return
@@ -142,6 +144,7 @@ def diagonal_experiment_with_logging(ac, nRepeats, pulseDuration, pauseDuration,
     time.sleep(pauseDuration)
     for rep in range(nRepeats):
         # shuffle(intensities)
+        shuffle(intensities)
         logging.info(f'repeat={rep}\tintensities={intensities}')
         for intens in intensities:
 
@@ -162,7 +165,7 @@ def diagonal_experiment_with_logging(ac, nRepeats, pulseDuration, pauseDuration,
             ac.red_all(0)
             logging.info(f'{datetime.now()}\tintensity=off')
 
-        intensities = intensities[::-1]
+        # intensities = intensities[::-1]
     
     ac.ir(0)
     ac.off()
@@ -176,12 +179,12 @@ recordings_dir = '/run/media/dataDrive/quadrantArena/data'
 
 
 vrc = VideoRecorder()
-vrc.start_recording()
 
-
-logging.basicConfig(filename=os.path.join(recordings_dir, vrc.out_filename+'.log'),
+logging.basicConfig(filename=os.path.join(recordings_dir, os.path.splitext(vrc.out_filename)[0]+'.log'),
         level=logging.INFO)
 vrc.enable_logging()
+
+vrc.start_recording()
 
 # runExp()
 
@@ -190,9 +193,9 @@ vrc.enable_logging()
 intensities_log2 = list(range(0,7,2))
 intensities = [2**it for it in intensities_log2]
 intensities.append(100)
-nRepeats = 15
-pulseDuration = 20
-pauseDuration = 20
+nRepeats = 5
+pulseDuration = 30
+pauseDuration = 30
 
 run(lambda comm: diagonal_experiment_with_logging(comm, nRepeats, 
                             pulseDuration, pauseDuration, intensities))

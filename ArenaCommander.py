@@ -4,34 +4,63 @@ class NotConnectedException(Exception):
     pass
 
 class ArenaCommander():
-    def __init__(self, address='/dev/ttyACM0'):
+    def __init__(self, address=None):
+        if address is None:
+            try:
+                address = '/dev/ttyACM0'
+                self.serob = serial.Serial(address)
+            except serial.serialutil.SerialException:
+                try:
+                    address = '/dev/ttyACM1'
+                    self.serob = serial.Serial(address)
+                except serial.serialutil.SerialException:
+                    raise NotConnectedException('No valid address given')
+            finally:
+                self.serob.close()
+        else:
+            try:
+                self.serob = serial.Serial(address)
+                self.serob.close()
+            except serial.serialutil.SerialException:
+                raise NotConnectedException('Invalid address given')
         self.address = address
         self.serob = None
         #self.serob = serial.Serial(address)
     
     def ir(self, val):
+        self._validateSerOb()
         self.serob.write(f'ir {val}\r'.encode())
     def red_all(self, val):
+        self._validateSerOb()
         self.serob.write(f'red {val}\r'.encode())
     def red_target(self,val,quadrants):
+        self._validateSerOb()
         self.serob.write(f'red {val} 0 {quadrants}\r'.encode())
     def blue_all(self, val):
+        self._validateSerOb()
         self.serob.write(f'blu {val}\r'.encode())
     def blue_target(self,val,quadrants):
+        self._validateSerOb()
         self.serob.write(f'blu {val} 0 {quadrants}\r'.encode())
     def green_all(self, val):
+        self._validateSerOb()
         self.serob.write(f'grn {val}\r'.encode())
     def green_target(self,val,quadrants):
+        self._validateSerOb()
         self.serob.write(f'grn {val} 0 {quadrants}\r'.encode())
     def pulse(self, *args):
         """PULSE width, period, number, off, wait, iterations, color """
         # self.serob.write(b'pulse '+b' '.join(args)+b'\r')
+        self._validateSerOb()
         self.serob.write(('pulse '+' '.join([str(a) for a in args])+'\r').encode())
     def on(self):
+        self._validateSerOb()
         self.serob.write(b'on\r')
     def off(self):
+        self._validateSerOb()
         self.serob.write(b'off\r')
     def reset(self):
+        self._validateSerOb()
         self.serob.write(b'reset\r')
     def open(self):
         self.serob = serial.Serial(self.address)
