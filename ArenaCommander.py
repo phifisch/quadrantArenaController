@@ -7,14 +7,10 @@ class ArenaCommander():
     def __init__(self, address=None):
         if address is None:
             try:
-                address = '/dev/ttyACM0'
+                address = self._detect_Teensyduino_port()
                 self.serob = serial.Serial(address)
             except serial.serialutil.SerialException:
-                try:
-                    address = '/dev/ttyACM1'
-                    self.serob = serial.Serial(address)
-                except serial.serialutil.SerialException:
-                    raise NotConnectedException('No valid address given')
+                raise NotConnectedException('No valid address found for Teensyduino')
             finally:
                 self.serob.close()
         else:
@@ -27,6 +23,11 @@ class ArenaCommander():
         self.serob = None
         #self.serob = serial.Serial(address)
     
+    def _detect_Teensyduino_port(self):
+        po = serial.tools.list_ports.comports()
+        teensyP = [p for p in po if p.manufacturer=='Teensyduino']
+        return teensyP[0].device
+
     def ir(self, val):
         self._validateSerOb()
         self.serob.write(f'ir {val}\r'.encode())
