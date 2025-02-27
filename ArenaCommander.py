@@ -1,4 +1,6 @@
 import serial
+import serial.tools.list_ports #needs separate, full import
+
 
 class NotConnectedException(Exception):
     pass
@@ -9,10 +11,9 @@ class ArenaCommander():
             try:
                 address = self._detect_Teensyduino_port()
                 self.serob = serial.Serial(address)
+                self.serob.close()
             except serial.serialutil.SerialException:
                 raise NotConnectedException('No valid address found for Teensyduino')
-            finally:
-                self.serob.close()
         else:
             try:
                 self.serob = serial.Serial(address)
@@ -72,14 +73,17 @@ class ArenaCommander():
         if self.serob is None:
             # self.serob = serial.Serial(address)
             self.open()
+            # self.on()
+        else:
+            return self
         return self
     def __exit__(self, type, value, traceback):
         self.off()
         self.ir(0)
-        self.serob.close()
-        self.serob = None
+        self.close()
     def close(self):
         self.serob.close()
+        self.serob = None
     def write(self, cmd):
         if not cmd[-1]==b'\r':
             cmd = cmd+b'\r'
