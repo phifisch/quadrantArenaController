@@ -6,6 +6,15 @@ from datetime import datetime
 import time
 
 class TempHumidLogger():
+    # make this behave as a singleton
+    _instance = None
+    def __new__(cls):
+        if cls._instance is None:
+            print('Creating the object')
+            cls._instance = super(ArenaCommander, cls).__new__(cls)
+            # Put any initialization here.
+        return cls._instance
+    
     def __init__(self, address=None):
         if address is None:
             try:

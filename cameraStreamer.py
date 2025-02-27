@@ -10,9 +10,18 @@ import signal # for exiting threads cleanly after keyboard interrupts
 import logging
 
 
-__all__ = ['initCamera', 'start_recording', 'VideoRecorder', 'recordings_dir']
+__all__ = ['initCamera', 'start_recording', 'VideoRecorder', 'get__camera_recordings_dir', 'change_camera_recordings_dir']
 
 recordings_dir = '/home/linlab/Documents/quadrantArena/data'
+
+def change_camera_recordings_dir(newpath):
+    global recordings_dir
+    recordings_dir = newpath
+
+def get__camera_recordings_dir(newpath):
+    global recordings_dir
+    return recordings_dir
+
 
 def _INTERRUPT(signum, frame): # a module level handler to end all threads upon interrupt
     for vrc in VideoRecorder.__instances__: #static class variable
@@ -71,12 +80,22 @@ def stream_video(cap: cv2.VideoCapture, out: cv2.VideoWriter ):
 
 
 def _get_output_filename():
+    # global recordings_dir
+    # print(recordings_dir)
     timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M")
     return os.path.join(recordings_dir, f'{timestamp}_ELPcam_arena_recording')
 
 
 class VideoRecorder():
-    __instances__ = [] # class static var to keep track of instances
+    # make this behave as a singleton
+    _instance = None
+    def __new__(cls):
+        if cls._instance is None:
+            print('Creating the object')
+            cls._instance = super(ArenaCommander, cls).__new__(cls)
+            # Put any initialization here.
+        return cls._instance
+
     def __init__(self, **kwargs):
         if platform.system()=='Linux':
             # cameraNo = kwargs.get('cameraNo',0)
