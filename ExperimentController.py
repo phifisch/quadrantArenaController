@@ -1,5 +1,5 @@
 # from dataclasses import dataclass
-from collections import Iterable
+from collections.abc import Iterable
 from numbers import Number
 import logging
 import time
@@ -36,8 +36,18 @@ class ExperimentController():
             raise KeyError('some mandatory fields are empty')
         
         if not 'orderingFunction' in self.experParams: #a callable for shuffling or otherwise sorting
-            self.orderingFunction = lambda size: list(range(size)) # default to callable that returns the identity
+            size = max([ len(var) for var in self.experParams.values() 
+                            if isinstance(var, Iterable)], 
+                        default=1)
+            def deco(size):
+                def inner():
+                    return list(range(size))
+                return inner
+            # self.experParams['orderingFunction'] = lambda : list(range(size)) # default to callable that returns the identity
+            self.experParams['orderingFunction'] = deco(size) # default to callable that returns the identity
         
+        self._construct_run_variables()
+
         self.ac = ArenaCommander()
 
     def _construct_run_variables(self):
@@ -51,7 +61,7 @@ class ExperimentController():
         self._pulseDur = self._convert2iter(self.experParams['pulseDuration'], maxArgLen)
         self._pauseDur = self._convert2iter(self.experParams['pauseDuration'], maxArgLen)
         self._pauseDur = self._convert2iter(self.experParams['pauseDuration'], maxArgLen)
-        self._intensities = self._convert2iter(self.experParams['intensities'])
+        self._intensities = self._convert2iter(self.experParams['intensities'], maxArgLen)
         self._orderFunc = self.experParams['orderingFunction']
     
     def _convert2iter(self, val, iterLen):
@@ -83,6 +93,8 @@ class ExperimentController():
             fullPulseDuration = self.experParams['pulseDuration'] + self.experParams['pauseDuration']
             ac.reset()
             ac.ir(80)
+            ac.red_all(0)
+            ac.on()
             # time.sleep(30) #minimum pause before starting
             self._log_beginning()
             #make sure these are indexable sequences, because of re-shuffling

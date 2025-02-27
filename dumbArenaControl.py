@@ -9,7 +9,7 @@ import threading
 from cameraStreamer import *
 from random import shuffle
 import logging
-
+from TempHumidLogger import TempHumidLogger
 
 
 def diagonal_experiment(nRepeats, pulseDuration, pauseDuration, intensities):
@@ -176,7 +176,7 @@ def diagonal_experiment_with_logging(ac, nRepeats, pulseDuration, pauseDuration,
 # recordings_dir = '/home/linlab/Documents/quadrantArena/data'
 recordings_dir = '/run/media/dataDrive/quadrantArena/data'
 
-
+change_camera_recordings_dir(recordings_dir)
 
 vrc = VideoRecorder()
 
@@ -190,10 +190,13 @@ vrc.start_recording()
 
 # run(test_exp_with_logging)
 
+envLogger = TempHumidLogger()
+envLogger.startLogging()
+
 intensities_log2 = list(range(0,7,2))
 intensities = [2**it for it in intensities_log2]
 intensities.append(100)
-nRepeats = 5
+nRepeats = 10
 pulseDuration = 30
 pauseDuration = 30
 
