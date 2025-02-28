@@ -92,7 +92,7 @@ class VideoRecorder():
     def __new__(cls):
         if cls._instance is None:
             print('Creating the object')
-            cls._instance = super(ArenaCommander, cls).__new__(cls)
+            cls._instance = super(VideoRecorder, cls).__new__(cls)
             # Put any initialization here.
         return cls._instance
 
@@ -134,7 +134,6 @@ class VideoRecorder():
         # self.isRunning = False
         self.isStopped = threading.Event() #initiate already although no thread are defined yet, to block some functions
         # signal.signal(signal.SIGINT, self._handle_kb_interrupt)
-        self.__instances__.append(self)
         return
     
     def _create_updated_writer(self):

@@ -11,7 +11,7 @@ class TempHumidLogger():
     def __new__(cls):
         if cls._instance is None:
             print('Creating the object')
-            cls._instance = super(ArenaCommander, cls).__new__(cls)
+            cls._instance = super(TempHumidLogger, cls).__new__(cls)
             # Put any initialization here.
         return cls._instance
     
