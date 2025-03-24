@@ -24,8 +24,9 @@ def get__camera_recordings_dir(newpath):
 
 
 def _INTERRUPT(signum, frame): # a module level handler to end all threads upon interrupt
-    for vrc in VideoRecorder.__instances__: #static class variable
-        vrc.stop_recording()
+    # for vrc in VideoRecorder.__instances__: #static class variable
+    vrc = VideoRecorder._instance
+    vrc.stop_recording()
     # raise KeyboardInterrupt
     signal.default_int_handler(signum, frame)
 
