@@ -30,7 +30,7 @@ class ArenaCommander():
             except serial.serialutil.SerialException:
                 raise NotConnectedException('Invalid address given')
         self.address = address
-        self.serob = None
+        # self.serob = None
         #self.serob = serial.Serial(address)
     
     def _detect_Teensyduino_port(self):
@@ -74,17 +74,14 @@ class ArenaCommander():
         self._validateSerOb()
         self.serob.write(b'reset\r')
     def open(self):
-        self.serob = serial.Serial(self.address)
+        self.serob.open()
     def _validateSerOb(self):
-        if self.serob is None:
+        if not self.serob.is_open:
             raise NotConnectedException('connection has not been opened. Call .open() or use with()')
     def __enter__(self):
-        if self.serob is None:
-            # self.serob = serial.Serial(address)
-            self.open()
-            # self.on()
-        else:
-            return self
+        if not self.serob.is_open:
+            self.serob.open()
+
         return self
     def __exit__(self, type, value, traceback):
         self.off()
