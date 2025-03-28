@@ -90,12 +90,12 @@ class ExperimentController():
     def run(self):
         ac = self.ac
         with self.ac as ac: #__enter__ returns self
-            fullPulseDuration = self.experParams['pulseDuration'] + self.experParams['pauseDuration']
             ac.reset()
-            ac.ir(80)
+            ac.ir(100)
             ac.red_all(0)
-            ac.on()
-            # time.sleep(30) #minimum pause before starting
+            # ac.on()
+            # use on() and off() in loop instead of setting 0 intensity 
+            # --> makes signal LED turn on/off as it should
             self._log_beginning()
             #make sure these are indexable sequences, because of re-shuffling
             intensities = list(self._intensities)
@@ -115,8 +115,10 @@ class ExperimentController():
                     print(f'{datetime.now().strftime('%H:%M:%S.%f')} intensity={intens} pattern=1010')
                     logging.info(f'lightCmd\ttime={datetime.now().strftime('%H:%M:%S.%f')} intensity={intens} pattern=1010')
                     ac.red_target(intens, '1010')
+                    ac.on()
                     time.sleep(pulse)
-                    ac.red_all(0)
+                    ac.off()
+                    # ac.red_all(0)
                     # logging.info(f'{datetime.now()}\tintensity=0')
                     logging.info(f'lightCmd\ttime={datetime.now().strftime('%H:%M:%S.%f')} intensity=0, pattern=1010')
 
@@ -125,8 +127,10 @@ class ExperimentController():
                     print(f'{datetime.now().strftime('%H:%M:%S.%f')} intensity={intens} pattern=0101')
                     logging.info(f'lightCmd\ttime={datetime.now().strftime('%H:%M:%S.%f')} intensity={intens} pattern=0101')
                     ac.red_target(intens, '0101')
+                    ac.on()
                     time.sleep(pulse)
-                    ac.red_all(0)
+                    ac.off()
+                    # ac.red_all(0)
                     logging.info(f'lightCmd\ttime={datetime.now().strftime('%H:%M:%S.%f')} intensity=0 pattern=0101')
 
         # ac.ir(0)
