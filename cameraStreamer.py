@@ -90,7 +90,7 @@ def _get_output_filename():
 class VideoRecorder():
     # make this behave as a singleton
     _instance = None
-    def __new__(cls):
+    def __new__(cls, **kwargs):
         if cls._instance is None:
             print('Creating the object')
             cls._instance = super(VideoRecorder, cls).__new__(cls)
@@ -117,6 +117,7 @@ class VideoRecorder():
             case 'mp4':
                 self.fourcc = 'mp4v'
         grabbed,frame = self.cap.read()
+        self.trimXsymmetric = kwargs.get('trimXsymmetric',0)
         self.writer = None
         
         self.out_filename = _get_output_filename() + '.' + self.videoformat
@@ -144,7 +145,7 @@ class VideoRecorder():
         self.writer = cv2.VideoWriter(
             self.out_filename,
             cv2.VideoWriter_fourcc(*self.fourcc), 
-            int(self.cap.get(cv2.CAP_PROP_FPS)), (int(self.cap.get(cv2.CAP_PROP_FRAME_WIDTH)), 
+            int(self.cap.get(cv2.CAP_PROP_FPS)), (int(self.cap.get(cv2.CAP_PROP_FRAME_WIDTH)) - 2*self.trimXsymmetric, 
             int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT))), 
             0 ) #0 for grayscale video
     
@@ -184,9 +185,11 @@ class VideoRecorder():
 
     def fetch_frame(self):
         # while self.isRunning:
+        trimX = self.trimXsymmetric
         while True:
             if self.isStopped.is_set():     break
             ret, frame = self.cap.read()
+            frame = frame[:, trimX:-trimX]
             self.buffer.put((datetime.now(), cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)))
         print("in fetch, joining writer thread")
         self.writerThread.join()
@@ -198,12 +201,13 @@ class VideoRecorder():
         writer = self.writer # reassign for slight performance gain
         buffer = self.buffer # reassign for slight performance gain
         # while self.isRunning:
+        fontsize = int( self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT)/720 *10) /10.
         while True:
             if self.isStopped.is_set():     break
             stamp, frame = buffer.get()
             # add the time stamp into the frame
             cv2.putText(frame, str(stamp)[11:], (20, 40), 
-                font, 0.5, (255, 255, 255), 1, cv2.LINE_AA) 
+                font, fontsize, (255, 255, 255), 1, cv2.LINE_AA) 
             writer.write(frame)
             buffer.task_done()
             if self._logging_enabled:
