@@ -189,7 +189,6 @@ class VideoRecorder():
         while True:
             if self.isStopped.is_set():     break
             ret, frame = self.cap.read()
-            frame = frame[:, trimX:-trimX]
             self.buffer.put((datetime.now(), cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)))
         print("in fetch, joining writer thread")
         self.writerThread.join()
