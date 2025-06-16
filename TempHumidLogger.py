@@ -61,7 +61,7 @@ class TempHumidLogger():
                 temp = float(serin[0].split('=')[1])
                 humid = float(serin[1].split('=')[1])
                 # print(f'environment\ttime={datetime.now().strftime('%H:%M:%S')} temperature={temp} humidity={humid}') #temperature in degC, humidity in %)
-                self.logger.info(f'environment\ttime={datetime.now().strftime('%H:%M:%S')} temperature={temp} humidity={humid}') #temperature in degC, humidity in %
+                self.logger.info(f"environment\ttime={datetime.now().strftime('%H:%M:%S')} temperature={temp} humidity={humid}") #temperature in degC, humidity in %
                 time.sleep(5) # update every 5s
         finally:
             self.serob.close()

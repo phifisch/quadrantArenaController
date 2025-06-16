@@ -1,6 +1,6 @@
 # run a dumb experiment chain
 # -> actually significantly smarter now with threading
-from experiment1 import ArenaCommander
+from ArenaCommander import ArenaCommander
 import time
 import serial
 import os

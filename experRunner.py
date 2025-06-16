@@ -9,7 +9,8 @@ from ExperimentController import StimulationParams, ExperimentController
 from TempHumidLogger import TempHumidLogger
 import os
 
-recordings_dir = '/run/media/dataDrive/quadrantArena/data'
+# recordings_dir = '/run/media/dataDrive/quadrantArena/data' # on Manjaro
+recordings_dir = '/media/linlab/dataDrive/quadrantArena/data'
 change_camera_recordings_dir(recordings_dir)
 
 
@@ -38,8 +39,8 @@ experParams = StimulationParams(
     intensities=intensities,
     pulseDuration=30,
     pauseDuration=30,
-    orderingFunction = lambda : next(shuffler(len(intensities)) )
-    # orderingFunction = lambda : next(inverter(len(intensities)) )
+    # orderingFunction = lambda : next(shuffler(len(intensities)) )
+    orderingFunction = lambda : next(inverter(len(intensities)) ),
                     )
 
 """
@@ -72,6 +73,8 @@ vrc.enable_logging()
 expC = ExperimentController(experParams)
 expC.run()
 time.sleep(2)
+
+envLogger.stopLogging()
 
 vrc.stop_recording()
 
