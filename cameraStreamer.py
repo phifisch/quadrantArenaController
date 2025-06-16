@@ -1,7 +1,9 @@
 import cv2
+import PySpin
 # import matplotlib.pyplot as plt
 import platform
 from datetime import datetime
+from typing import Tuple
 import os
 
 import threading
@@ -87,28 +89,12 @@ def _get_output_filename():
     return os.path.join(recordings_dir, f'{timestamp}_ELPcam_arena_recording')
 
 
-class VideoRecorder():
-    # make this behave as a singleton
-    _instance = None
-    def __new__(cls, **kwargs):
-        if cls._instance is None:
-            print('Creating the object')
-            cls._instance = super(VideoRecorder, cls).__new__(cls)
-            # Put any initialization here.
-        return cls._instance
+
+
+class VideoRecorder:
 
     def __init__(self, **kwargs):
-        if platform.system()=='Linux':
-            # cameraNo = kwargs.get('cameraNo',0)
-            self.cameraNo = kwargs.get('cameraNo',0) # setting for lab computer
-            self.cap = cv2.VideoCapture(self.cameraNo)
-        else:
-            self.cameraNo = kwargs.get('cameraNo',1) #just guess the number for now, on my computer it is 1 (because 0 is webcam)
-            self.cap = cv2.VideoCapture(self.cameraNo, cv2.CAP_DSHOW) #directShow backend needed instead of default
-        if not self.cap.isOpened():
-            print("Error opening camera. Check camera connection and port (e.g. by dmesg | tail).")
-            raise ValueError(
-                f"Error opening camera channel {self.cameraNo}. Check camera connection and port.")
+        self.cam = self._init_camera_backend(**kwargs)
         # reading a single frame from vcap stream for initializing 
         self.videoformat = kwargs.get('fileformat', 'avi')
         match self.videoformat:
@@ -116,16 +102,10 @@ class VideoRecorder():
                 self.fourcc = 'MJPG'
             case 'mp4':
                 self.fourcc = 'mp4v'
-        grabbed,frame = self.cap.read()
-        self.trimXsymmetric = kwargs.get('trimXsymmetric',0)
         self.writer = None
         
         self.out_filename = _get_output_filename() + '.' + self.videoformat
         self._create_updated_writer()
-        # self.set_camera_resolution(640, 360) # default, stated for reference, gives 260 fps
-        # self.set_camera_resolution(1280, 720) # gives 120 fps
-        self.set_camera_resolution(1920, 1280) # 60? fps
-
         self._logging_enabled = False
 
         self.buffer = Queue()
@@ -137,35 +117,42 @@ class VideoRecorder():
         self.isStopped = threading.Event() #initiate already although no thread are defined yet, to block some functions
         # signal.signal(signal.SIGINT, self._handle_kb_interrupt)
         return
-    
+
+    # def __new__(cls, **kwargs):
+    def _init_camera_backend(self, **kwargs):
+        backend = kwargs.get("backend", 'FLIR')
+        if backend == 'openCV': # for using typical webcam, choose openCV as backend
+            return VideoRecorder_openCV(**kwargs)
+        elif backend == 'FLIR': # for using Teledyne FLIR camera
+            return VideoRecorder_FLIR(**kwargs)
+        else:
+            raise NotImplementedError('unknown backend. Choose "FLIR/openCV"')
+
     def _create_updated_writer(self):
         if self.writer:
             self.writer.release()
+        cameraSettings = self.get_camera_settings()
         # keep the same old name or we create a disjoint from the log file name
         self.writer = cv2.VideoWriter(
             self.out_filename,
             cv2.VideoWriter_fourcc(*self.fourcc), 
-            int(self.cap.get(cv2.CAP_PROP_FPS)), (int(self.cap.get(cv2.CAP_PROP_FRAME_WIDTH)) - 2*self.trimXsymmetric, 
-            int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT))), 
+            int(cameraSettings['fps']/5)*5, (int(cameraSettings['width']), # - 2*self.trimXsymmetric, 
+            int(cameraSettings['height'])), 
             0 ) #0 for grayscale video
-    
+
     def get_camera_settings(self):
-        h = self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT)
-        w = self.cap.get(cv2.CAP_PROP_FRAME_WIDTH)
-        fps = self.cap.get(cv2.CAP_PROP_FPS)
-        return {'height':h, 'width':w, 'fps':fps}
+        return self.cam.get_camera_width_height_fps()
 
     def set_camera_resolution(self, w,h):
-        w = self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, w)
-        h = self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, h)
-        if not (w and h):
+        res = self.cam.set_camera_resolution(w,h)
+        if not res:
             errStr = 'no success in setting acquisition parameters, maybe invalid settings?'
             print(errStr)
             if self._logging_enabled:
                 self.logger.warning(errStr)
         else:
             self._create_updated_writer()
-        return (w and h)
+
 
     def enable_logging(self):
         self._logging_enabled = True
@@ -173,7 +160,7 @@ class VideoRecorder():
         self.logger.setLevel(logging.INFO)
         return
     def disable_logging(self):
-        self._logging_enabled = False
+        self._logging_enabled = False    
 
     def set_recordings_dir(self, newdir):
         global recordings_dir
@@ -183,15 +170,13 @@ class VideoRecorder():
         global recordings_dir # explicit scope for ease of reading
         return recordings_dir
 
-    def fetch_frame(self):
+    def fetch_frames(self):
         # while self.isRunning:
-        trimX = self.trimXsymmetric
+        fetch_frame = self.cam.fetch_frame
         while True:
             if self.isStopped.is_set():     break
-            ret, frame = self.cap.read()
-            if self.trimXsymmetric:
-                frame = frame[:, trimX:-trimX]
-            self.buffer.put((datetime.now(), cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)))
+            ret, frame = fetch_frame()
+            self.buffer.put((datetime.now(), frame))
         print("in fetch, joining writer thread")
         self.writerThread.join()
         print("in fetch, writer thread joined")
@@ -202,7 +187,8 @@ class VideoRecorder():
         writer = self.writer # reassign for slight performance gain
         buffer = self.buffer # reassign for slight performance gain
         # while self.isRunning:
-        fontsize = int( self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT)/720 *10) /10.
+        imgSize = self.get_camera_settings()
+        fontsize = int( imgSize['height']/720 *10) /10.
         while True:
             if self.isStopped.is_set():     break
             stamp, frame = buffer.get()
@@ -212,7 +198,7 @@ class VideoRecorder():
             writer.write(frame)
             buffer.task_done()
             if self._logging_enabled:
-                self.logger.info(f'timestamp\t{stamp.strftime('%H:%M:%S.%f')}')
+                self.logger.info(f"timestamp\t{stamp.strftime('%H:%M:%S.%f')}")
         # finish writing buffer after stopping
         print("emptying buffer at stopping")
         print(f'buffer lenght {buffer.qsize()}')
@@ -227,14 +213,15 @@ class VideoRecorder():
         return
     
     def start_recording(self):
-        self.streamThread = threading.Thread(target=self.fetch_frame)
+        self.cam.startCam()
+        self.streamThread = threading.Thread(target=self.fetch_frames)
         self.writerThread = threading.Thread(target=self.record_video)
         # self.isRunning = True
         self.isStopped.clear()
         self.streamThread.start()
         self.writerThread.start()
         return
-
+    
     def stop_recording(self):
         # self.isRunning = False
         if self.isStopped.is_set():
@@ -249,11 +236,181 @@ class VideoRecorder():
         return
 
     def _cleanup(self):
-        self.cap.release()
+        self.cam.release()
         self.writer.release()
         return
+
+
+
+
+class VideoRecorder_FLIR():
+    # _instance = []
+    # def __new__(cls, **kwargs):
+    #     print('Creating the object')
+    #     # cls._instance = super(VideoRecorder_FLIR, cls).__new__(cls)
+    #     # Put any initialization here.
+        
+    #     cls._instance.append
+    #     return cls._instance[-1]
     
-    # def _handle_kb_interrupt(self, sig, _):
-    #     self.stop_recording()
-    #     return
+    def __init__(self, **kwargs):
+        self.camSystem = PySpin.System.GetInstance() # returns a singleton instance
+        # Get current library version
+        version = self.camSystem.GetLibraryVersion()
+        print('Library version: %d.%d.%d.%d' % (version.major, version.minor, version.type, version.build))        
+        # Retrieve list of cameras from the system
+        cam_list = self.camSystem.GetCameras()
+        num_cameras = cam_list.GetSize()
+        if num_cameras != 1:
+            # Clear camera list before releasing system
+            cam_list.Clear()
+            raise NotImplementedError(f"So far, this code can only deal with asingle connected camera, but {num_cameras} were detected")
+        
+        self.cam = cam_list[0]
+        cam_list.Clear()
+
+        # self.nodemap_tldevice = self.cam.GetTLDeviceNodeMap()
+
+        # Create ImageProcessor instance for post processing images
+        # self.processor = PySpin.ImageProcessor()
+
+        # Initialize camera
+        self.cam.Init()
+
+        # get image width, height
+
+        return
+
+
+    def get_camera_width_height_fps(self):
+        w = self.cam.Width()
+        h = self.cam.Height()
+        fps = self.cam.AcquisitionFrameRate()
+        return {'height':h, 'width':w, 'fps':fps}
+
+    def set_camera_resolution(self, w, h):
+        self.cam.Width.SetValue(int(w))
+        self.cam.Height.SetValue(int(h))
+        return True
+
+    def set_ROI(self, ROI_x: Tuple[int,int], ROI_y: Tuple[int,int]):
+        raise NotImplementedError("didn't get round to this yet")
+
+    def _configure(self):
+        self.cam.AcquisitionMode.SetValue(PySpin.AcquisitionMode_Continuous)
+        self.cam.PixelFormat.SetValue(PySpin.PixelFormat_BayerRG8)
+        self.cam.BinningHorizontal.SetValue(2)
+        self.cam.BinningVertical.SetValue(2)
+        # self.cam.Width.SetValue(1920)
+        # self.cam.Height.SetValue(1080)
+        self.cam.AcquisitionFrameRateEnable.SetValue(True)
+        self.cam.AcquisitionFrameRate.SetValue(60)
+        self.cam.TLStream.StreamBufferCountMode.SetValue(
+            PySpin.StreamBufferCountMode_Manual)
+        self.cam.TLStream.StreamBufferCountManual.SetValue(1)
+        self.cam.TLStream.StreamBufferHandlingMode.SetValue(
+            PySpin.StreamBufferHandlingMode_NewestOnly)
+
+    def startCam(self):
+        if not self.cam.IsInitialized():
+            self.cam.Init()
+            self._configure()
+        self.cam.BeginAcquisition()
+
+    def stop(self):
+        if self.cam.IsStreaming():
+            self.cam.EndAcquisition()
+        self.cam.DeInit()
+
+    # def __del__(self):
+    #     if len(self._instance)==0:
+    #         # Release system instance
+    #         self.camSystem.ReleaseInstance()
+
+    def fetch_frame(self):
+        image_result = self.cam.GetNextImage(1000)
+        if image_result.IsIncomplete():
+            logging.warning('Image incomplete (%d)', image_result.GetImageStatus())
+        res = image_result.IsValid()
+        imData = image_result.GetNDArray()
+        image_result.Release()
+        imData.flags.writeable = True
+        return res, imData
+
+
+    def release(self):
+        self.stop()
+        del self.cam
+        self.camSystem.ReleaseInstance()
+
+
+
+
+
+class VideoRecorder_openCV():
+    # _instance = None
+    # def __new__(cls, **kwargs):
+    #     if cls._instance is None:
+    #         print('Creating the object')
+    #         cls._instance = super(VideoRecorder_openCV, cls).__new__(cls)
+    #         # Put any initialization here.
+    #     return cls._instance
+
+    def __init(self, **kwargs):
+        if platform.system()=='Linux':
+            # cameraNo = kwargs.get('cameraNo',0)
+            self.cameraNo = kwargs.get('cameraNo',0) # setting for lab computer
+            self.cap = cv2.VideoCapture(self.cameraNo)
+        else:
+            self.cameraNo = kwargs.get('cameraNo',1) #just guess the number for now, on my computer it is 1 (because 0 is webcam)
+            self.cap = cv2.VideoCapture(self.cameraNo, cv2.CAP_DSHOW) #directShow backend needed instead of default
+        if not self.cap.isOpened():
+            print("Error opening camera. Check camera connection and port (e.g. by dmesg | tail).")
+            raise ValueError(
+                f"Error opening camera channel {self.cameraNo}. Check camera connection and port.")
+        grabbed,frame = self.cap.read()
+
+        # self.set_camera_resolution(640, 360) # default, stated for reference, gives 260 fps
+        # self.set_camera_resolution(1280, 720) # gives 120 fps
+        self.set_camera_resolution(1920, 1280) # 60? fps
+
+        if 'trimXsymmetric' in kwargs:
+            self.ROI_x = [ kwargs['trimXsymmetric'] ,
+                          self.cap.get(cv2.CAP_PROP_FRAME_WIDTH) - kwargs['trimXsymmetric'] ]
+        else:
+            self.ROI_x = [0, self.cap.get(cv2.CAP_PROP_FRAME_WIDTH)]
+        self.ROI_y = (0, self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) # don't bother implementing an actual y ROI
+        self.ROI = [self.ROI_x, self.ROI_y]
+
+
+    def get_camera_width_height_fps(self):
+        # h = self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT)
+        h = self.ROI_y[1]-self.ROI_y[0]
+        # w = self.cap.get(cv2.CAP_PROP_FRAME_WIDTH)
+        w = self.ROI_x[1]-self.ROI_x[0]
+        fps = self.cap.get(cv2.CAP_PROP_FPS)
+        return {'height':h, 'width':w, 'fps':fps}
+
+    def set_camera_resolution(self, w, h):
+        w = self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, w)
+        h = self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, h)
+        return (w and h)
+    
+    def set_ROI(self, ROI_x: Tuple[int,int], ROI_y: Tuple[int,int]):
+        raise NotImplementedError("didn't get round to this")
+
+    def fetch_frame(self):
+        frame = self.cap.read()
+        if self.ROI_x:
+            frame = frame[:, self.ROI_x[0]:self.ROI_x[1]]
+        return cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    
+    def startCam(self):
+        if not self.cap.isOpened():
+            raise IOError("camera is not open. Create new camera instance to re-init")
+
+    def stop(self):
+        pass #openCV VideoRecorder doesn't need extra steps apart from release
+    def release(self):
+        self.cap.release()
 
