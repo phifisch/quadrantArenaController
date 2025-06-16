@@ -7,6 +7,7 @@ from datetime import datetime
 from ArenaCommander import ArenaCommander
 
 
+
 # @dataclass(frozen=True)
 class StimulationParams(dict): #instead of dataclass
     nRepeats: int
@@ -14,6 +15,7 @@ class StimulationParams(dict): #instead of dataclass
     pulseDuration: float
     pauseDuration: float
     orderingFunction: callable #function that arranges the intensities, called in each repeat
+    backgroundIRintensity: int = 25
     # def __getitem__ (self, name):
     #     return getattr(self,name)
     def __getattr__(self,name):
@@ -91,7 +93,7 @@ class ExperimentController():
         ac = self.ac
         with self.ac as ac: #__enter__ returns self
             ac.reset()
-            ac.ir(100)
+            ac.ir(self.experParams.backgroundIRintensity)
             ac.red_all(0)
             # ac.on()
             # use on() and off() in loop instead of setting 0 intensity 
@@ -118,7 +120,7 @@ class ExperimentController():
                     ac.on()
                     time.sleep(pulse)
                     ac.off()
-                    # ac.red_all(0)
+                    ac.red_all(0)
                     # logging.info(f'{datetime.now()}\tintensity=0')
                     logging.info(f'lightCmd\ttime={datetime.now().strftime('%H:%M:%S.%f')} intensity=0, pattern=1010')
 
@@ -130,7 +132,7 @@ class ExperimentController():
                     ac.on()
                     time.sleep(pulse)
                     ac.off()
-                    # ac.red_all(0)
+                    ac.red_all(0)
                     logging.info(f'lightCmd\ttime={datetime.now().strftime('%H:%M:%S.%f')} intensity=0 pattern=0101')
 
         # ac.ir(0)
