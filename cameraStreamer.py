@@ -86,7 +86,7 @@ def _get_output_filename():
     # global recordings_dir
     # print(recordings_dir)
     timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M")
-    return os.path.join(recordings_dir, f'{timestamp}_ELPcam_arena_recording')
+    return os.path.join(recordings_dir, f'{timestamp}_FLIRcam_arena_recording')
 
 
 
@@ -277,7 +277,8 @@ class VideoRecorder_FLIR():
         # Initialize camera
         self.cam.Init()
 
-        # get image width, height
+        self.exposure_us = kwargs.get('exposure', 1450.)
+        self.gamma = kwargs.get('gamma', 1.)
 
         return
 
@@ -297,10 +298,13 @@ class VideoRecorder_FLIR():
         raise NotImplementedError("didn't get round to this yet")
 
     def _configure(self):
+        # de-initialize first so we can set some settings
+        self.cam.DeInit()
+        # change settings
         self.cam.AcquisitionMode.SetValue(PySpin.AcquisitionMode_Continuous)
         self.cam.PixelFormat.SetValue(PySpin.PixelFormat_BayerRG8)
-        self.cam.BinningHorizontal.SetValue(2)
-        self.cam.BinningVertical.SetValue(2)
+        # self.cam.BinningHorizontal.SetValue(2)
+        # self.cam.BinningVertical.SetValue(2)
         # self.cam.Width.SetValue(1920)
         # self.cam.Height.SetValue(1080)
         self.cam.AcquisitionFrameRateEnable.SetValue(True)
@@ -310,11 +314,23 @@ class VideoRecorder_FLIR():
         self.cam.TLStream.StreamBufferCountManual.SetValue(1)
         self.cam.TLStream.StreamBufferHandlingMode.SetValue(
             PySpin.StreamBufferHandlingMode_NewestOnly)
+        # Turn off auto exposure
+        self.cam.ExposureAuto.SetValue(PySpin.ExposureAuto_Off)
+        # Set exposure time in microseconds
+        self.cam.ExposureTime.SetValue(self.exposure_us)
+        # Turn off auto gain
+        #self.cam.GainAuto.SetValue(PySpin.GainAuto_Off)
+        # Make sure gamma is enabled and set value
+        self.cam.GammaEnable.SetValue(True)
+        self.cam.Gamma.SetValue(self.gamma)
 
     def startCam(self):
+        self._configure()
         if not self.cam.IsInitialized():
             self.cam.Init()
-            self._configure()
+            # self._configure()
+        else:
+            print("camera was already initialised")
         self.cam.BeginAcquisition()
 
     def stop(self):
