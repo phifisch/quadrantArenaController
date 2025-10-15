@@ -100,14 +100,22 @@ class ExperimentController():
             # --> makes signal LED turn on/off as it should
             self._log_beginning()
             #make sure these are indexable sequences, because of re-shuffling
-            intensities = list(self._intensities)
-            pulseDur = list(self._pulseDur)
-            pauseDur = list(self._pauseDur)
+            intensities_ori = list(self._intensities)
+            pulseDur_ori = list(self._pulseDur)
+            pauseDur_ori = list(self._pauseDur)
+            time.sleep(60.)
             for rep in range(self.experParams['nRepeats']):
                 sorting = self._orderFunc() # this needs work
-                intensities = [intensities[ix] for ix in sorting] #so does this
-                pulseDur = [pulseDur[ix] for ix in sorting] #and here
-                pauseDur = [pauseDur[ix] for ix in sorting] # and here
+                # intensities = intensities_ori.copy()
+                # pulseDur = pulseDur_ori.copy()
+                # pauseDur = pauseDur_ori.copy()
+                # intensities = [intensities[ix] for ix in sorting] #so does this
+                # pulseDur = [pulseDur[ix] for ix in sorting] #and here
+                # pauseDur = [pauseDur[ix] for ix in sorting] # and here
+                intensities = [intensities_ori[ix] for ix in sorting] #so does this
+                pulseDur = [pulseDur_ori[ix] for ix in sorting] #and here
+                pauseDur = [pauseDur_ori[ix] for ix in sorting] # and here
+                
                 logging.info(f'repeatParams\trepeat={rep} intensities')
                 # for i in range(self.iterLen):
                 for intens, pulse, pause in zip(intensities, pulseDur, pauseDur):
