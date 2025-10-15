@@ -15,7 +15,7 @@ class StimulationParams(dict): #instead of dataclass
     pulseDuration: float
     pauseDuration: float
     orderingFunction: callable #function that arranges the intensities, called in each repeat
-    backgroundIRintensity: int = 25
+    backgroundIRintensity: int = 20
     # def __getitem__ (self, name):
     #     return getattr(self,name)
     def __getattr__(self,name):
