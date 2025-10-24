@@ -1,0 +1,470 @@
+import tkinter as tk
+from tkinter import ttk, messagebox
+# from dataclasses import dataclass, field
+from ExperimentController import StimulationParams, ExperimentController
+import threading
+import time
+from datetime import datetime
+from cameraStreamer import *
+from random import shuffle
+import logging
+from ArenaCommander import ArenaCommander
+from ExperimentController import StimulationParams, ExperimentController
+from TempHumidLogger import TempHumidLogger
+import os
+import queue # Import the queue module
+
+
+class ExperimentApp:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("Experiment Control")
+
+        self.experiment_thread = None
+        self.abort_flag = threading.Event() # Used to signal the experiment thread to stop
+        self.progress_queue = None # Will be created in _start_experiment
+
+        # --- Style for Validation ---
+        # Configure a new style "Error.TEntry" that has a light red background
+        self.style = ttk.Style()
+        self.style.configure("Error.TEntry", fieldbackground="#FFCCCC")
+
+        # --- Tkinter String Variables ---
+        # These will be linked to the entry widgets
+        self.n_repeats_var = tk.StringVar(value="1")
+        self.intensities_var = tk.StringVar(value="0.0")
+        self.pulse_durations_var = tk.StringVar(value="0.0")
+        self.pause_durations_var = tk.StringVar(value="0.0")
+        self.background_ir_var = tk.StringVar(value="0.0")
+        self.total_time_var = tk.StringVar(value="Total Est. Time: 00:00:00")
+
+        # Add traces: self._on_param_change will be called on any "write" operation
+        self.n_repeats_var.trace_add("w", self._on_param_change)
+        self.intensities_var.trace_add("w", self._on_param_change)
+        self.pulse_durations_var.trace_add("w", self._on_param_change)
+        self.pause_durations_var.trace_add("w", self._on_param_change)
+        self.background_ir_var.trace_add("w", self._on_param_change) # Also validate this one
+
+        self._create_widgets()
+        self._layout_widgets()
+
+        self.experiment_parameters = StimulationParams() # initiate empty
+
+        # Run the validation/calculation once at startup
+        self._on_param_change()
+
+    def _create_widgets(self):
+        # --- Left Panel: Settings ---
+        self.settings_frame = ttk.LabelFrame(self.root, text="Experiment Settings")
+
+        # N repeats
+        ttk.Label(self.settings_frame, text="N repeats:").grid(row=0, column=0, sticky="w", padx=5, pady=2)
+        self.n_repeats_entry = ttk.Entry(self.settings_frame, textvariable=self.n_repeats_var)
+
+        # Intensities
+        ttk.Label(self.settings_frame, text="Intensities (comma-separated):").grid(row=1, column=0, sticky="w", padx=5, pady=2)
+        self.intensities_entry = ttk.Entry(self.settings_frame, textvariable=self.intensities_var)
+
+        # Pulse durations
+        ttk.Label(self.settings_frame, text="Pulse durations:").grid(row=2, column=0, sticky="w", padx=5, pady=2)
+        self.pulse_durations_entry = ttk.Entry(self.settings_frame, textvariable=self.pulse_durations_var)
+
+        # Pause durations
+        ttk.Label(self.settings_frame, text="Pause durations:").grid(row=3, column=0, sticky="w", padx=5, pady=2)
+        self.pause_durations_entry = ttk.Entry(self.settings_frame, textvariable=self.pause_durations_var)
+
+        # Background IR %
+        ttk.Label(self.settings_frame, text="Background IR %:").grid(row=4, column=0, sticky="w", padx=5, pady=2)
+        self.background_ir_entry = ttk.Entry(self.settings_frame, textvariable=self.background_ir_var)
+
+        # --- Total Time Label (NEW) ---
+        self.total_time_label = ttk.Label(self.settings_frame, textvariable=self.total_time_var,
+                                          font=('TkDefaultFont', 9, 'italic'), foreground="blue")
+        
+        # --- Right Panel: Progress ---
+        self.progress_frame = ttk.LabelFrame(self.root, text="Progress Status")
+        self.progress_var = tk.StringVar(value="Progress: N/A")
+        self.time_var = tk.StringVar(value="Time: 00:00:00")
+        self._start_time = datetime.now()
+        self.repeat_no_var = tk.StringVar(value="Repeat no: 0/0")
+        self.light_intensity_var = tk.StringVar(value="light intensity: N/A")
+        self.pulse_dur_var = tk.StringVar(value="pulse duration: N/A")
+        self.pause_dur_var = tk.StringVar(value="pause duration: N/A")
+        self.lightStatus_var = tk.StringVar(value="light stimulus pending")
+
+        ttk.Label(self.progress_frame, textvariable=self.progress_var).grid(row=0, column=0, sticky="w", padx=5, pady=2)
+        ttk.Label(self.progress_frame, textvariable=self.time_var).grid(row=1, column=0, sticky="w", padx=5, pady=2)
+        ttk.Label(self.progress_frame, textvariable=self.repeat_no_var).grid(row=2, column=0, sticky="w", padx=5, pady=2)
+        ttk.Label(self.progress_frame, textvariable=self.light_intensity_var).grid(row=3, column=0, sticky="w", padx=5, pady=2)
+        ttk.Label(self.progress_frame, textvariable=self.pulse_dur_var).grid(row=4, column=0, sticky="w", padx=5, pady=2)
+        ttk.Label(self.progress_frame, textvariable=self.pause_dur_var).grid(row=5, column=0, sticky="w", padx=5, pady=2)
+        ttk.Label(self.progress_frame, textvariable=self.lightStatus_var).grid(row=6, column=0, sticky="w", padx=5, pady=2)
+
+        # --- Control Buttons ---
+        self.start_button = ttk.Button(self.root, text="Start", command=self._start_experiment)
+        self.abort_button = ttk.Button(self.root, text="Abort", command=self._abort_experiment, state=tk.DISABLED)
+
+    def _layout_widgets(self):
+        self.settings_frame.grid(row=0, column=0, padx=10, pady=10, sticky="nsew")
+        for i, widget in enumerate([self.n_repeats_entry, self.intensities_entry,
+                                    self.pulse_durations_entry, self.pause_durations_entry,
+                                    self.background_ir_entry]):
+            widget.grid(row=i, column=1, sticky="ew", padx=5, pady=2)
+        self.settings_frame.columnconfigure(1, weight=1) # Make entry fields expand
+
+        self.progress_frame.grid(row=0, column=1, padx=10, pady=10, sticky="nsew")
+        self.progress_frame.columnconfigure(0, weight=1) # Make progress labels expand
+
+        self.start_button.grid(row=1, column=0, padx=10, pady=10)
+        self.abort_button.grid(row=1, column=1, padx=10, pady=10)
+
+        self.root.columnconfigure(0, weight=1)
+        self.root.columnconfigure(1, weight=1)
+        self.root.rowconfigure(0, weight=1)
+
+    def _verify_str_is_valid_list(self, paramstr: str) -> True:
+        return (not bool(len(paramstr.strip(' 123456789.,[]'))))
+    
+    def _format_seconds_to_hms(self, total_seconds):
+        """Helper to format seconds into HH:MM:SS string."""
+        h = int(total_seconds // 3600)
+        m = int((total_seconds % 3600) // 60)
+        s = int(total_seconds % 60)
+        return f"{h:02}:{m:02}:{s:02}"
+
+    def _on_param_change(self, *args):
+        """Called every time a character is typed in the traced entry fields."""
+        all_valid = True
+        
+        # --- Validate N repeats ---
+        try:
+            n_repeats = int(self.n_repeats_var.get())
+            if n_repeats <= 0: raise ValueError("Must be > 0")
+            self.n_repeats_entry.config(style="TEntry") # Reset to default style
+        except (ValueError, TypeError):
+            self.n_repeats_entry.config(style="Error.TEntry") # Apply error style
+            all_valid = False
+            n_repeats = 0
+
+        # --- Validate Intensities ---
+        try:
+            intensities_str = self.intensities_var.get()
+            if not self._verify_str_is_valid_list(intensities_str):
+                raise ValueError('Intensities have wrong format! Use only numbers (w/wo decimal point) and commas')
+            intensities = [float(x.strip()) for x in intensities_str.split(',') if x.strip()]
+            if not intensities: 
+                # n_intensities = 1 # Treat empty as 1 (or 0) for calc
+                raise ValueError('Intensities can not be empty')
+            else: 
+                n_intensities = len(intensities)
+            if any([i < 0 for i in intensities]): 
+                raise ValueError("Negative values not allowed")
+            self.intensities_entry.config(style="TEntry")
+        except (ValueError, TypeError):
+            self.intensities_entry.config(style="Error.TEntry")
+            all_valid = False
+            n_intensities = 0
+
+        # --- Validate Pulse durations ---
+        try:
+            pulse_durations = float(self.pulse_durations_var.get())
+            if not self._verify_str_is_valid_list(pulse_durations):
+                raise ValueError('Puase durations have wrong format! Use only numbers (w/wo decimal point) and commas')
+            pulse_durations = [float(x.strip()) for x in pulse_durations.split(',') if x.strip()]
+            if not pulse_durations: 
+                # n_intensities = 1 # Treat empty as 1 (or 0) for calc
+                raise ValueError('Pulse duration can not be empty')
+            # else: 
+            #     n_intensities = len(pulse_durations)
+            if any([i < 0 for i in intensities]): 
+                raise ValueError("Negative values not allowed")
+            self.pulse_durations_entry.config(style="TEntry")
+        except (ValueError, TypeError):
+            self.pulse_durations_entry.config(style="Error.TEntry")
+            all_valid = False
+            pulse_dur = 0.0
+
+        # --- Validate Pause durations ---
+        try:
+            pause_durations = float(self.pulse_durations_var.get())
+            if not self._verify_str_is_valid_list(pause_durations):
+                raise ValueError('Pauses have wrong format! Use only numbers (w/wo decimal point) and commas')
+            pause_durations = [float(x.strip()) for x in pause_durations.split(',') if x.strip()]
+            if not pause_durations: 
+                # n_intensities = 1 # Treat empty as 1 (or 0) for calc
+                raise ValueError('Pauses can not be empty')
+            # else: 
+            #     n_intensities = len(pulse_durations)
+            if any([i < 0 for i in pause_durations]): 
+                raise ValueError("Negative values not allowed")
+            self.pause_durations_entry.config(style="TEntry")
+        except (ValueError, TypeError):
+            self.pause_durations_entry.config(style="Error.TEntry")
+            all_valid = False
+            pause_dur = 0.0
+
+        # --- Validate Background IR % ---
+        try:
+            bg_ir = float(self.background_ir_var.get())
+            if not (0 <= bg_ir <= 100): raise ValueError("Must be 0-100")
+            self.background_ir_entry.config(style="TEntry")
+        except (ValueError, TypeError):
+            self.background_ir_entry.config(style="Error.TEntry")
+            all_valid = False
+
+        # --- Update Time Label and Start Button State ---
+        if not all_valid:
+            self.total_time_var.set("Total Est. Time: Invalid Input")
+            self.start_button.config(state=tk.DISABLED)
+            return
+
+        # If we get here, all inputs are valid
+        self.start_button.config(state=tk.NORMAL)
+        self.experiment_parameters.nRepeats = n_repeats
+        self.experiment_parameters.intensities = intensities
+        self.experiment_parameters.pauseDuration = pulse_durations if len(pulse_durations>1) else pulse_durations[0]
+        self.experiment_parameters.pauseDuration = pause_durations if len(pause_durations>1) else pause_durations[0]
+
+        # --- Perform Calculation ---
+        total_stimulations = n_repeats * n_intensities
+        # if total_stimulations == 0:
+        #     total_seconds = 0
+        # else:
+        #     time_per_stim = pulse_dur + pause_dur
+        #     # Total time is (stimulations * time_per) minus the *last* pause
+        #     total_seconds = (total_stimulations * time_per_stim) - pause_dur
+        #     if total_seconds < 0: total_seconds = 0 # Handle edge case of 1 stim
+        total_seconds = self.experiment_parameters.estimate_duration()
+        time_str = self._format_seconds_to_hms(total_seconds)
+        self.total_time_var.set(f"Total Est. Time: {time_str}")
+
+    def _parse_input(self):
+        """Parses input from entry fields and returns an ExperParams object."""
+        pass # we've already validated the input and updated the StimulusParameters instance
+        '''try:
+            n_repeats = int(self.n_repeats_entry.get())
+            if n_repeats <= 0:
+                raise ValueError("N repeats must be a positive integer.")
+
+            intensities_str = self.intensities_entry.get().strip('[]')
+            if self._verify_str_is_valid_list(intensities_str)
+                raise ValueError('Intensities have wrong format! Use only numbers (w/wo decimal point) and commas')
+            intensities = [float(x.strip()) for x in intensities_str.split(',') if x.strip()]
+            if not intensities: # Ensure there's at least one intensity if the field isn't empty
+                raise ValueError('Intensities can not be empty')
+            if any([i < 0 for i in intensities]):
+                raise ValueError("Intensities cannot be negative.")
+
+            # pulse_durations = float(self.pulse_durations_entry.get())
+            pulse_durations = self.intensities_entry.get().strip('[]')
+            if self._verify_str_is_valid_list(pulse_durations)
+                raise ValueError('Pulse durations have wrong format! Use only numbers (w/wo decimal point) and commas')
+            pulse_durations = [float(x.strip()) for x in pulse_durations.split(',') if x.strip()]
+            if not pulse_durations: # Ensure there's at least one intensity if the field isn't empty
+                raise ValueError('Pulse durations can not be empty')
+            if any([i < 0 for i in pulse_durations]):
+                raise ValueError("Pulse durations cannot be negative.")
+
+
+            pause_durations = float(self.pause_durations_entry.get())
+            pause_durations = self.intensities_entry.get().strip('[]')
+            if self._verify_str_is_valid_list(pause_durations)
+                raise ValueError('Pulse durations have wrong format! Use only numbers (w/wo decimal point) and commas')
+            pause_durations = [float(x.strip()) for x in pause_durations.split(',') if x.strip()]
+            if not pause_durations: # Ensure there's at least one intensity if the field isn't empty
+                raise ValueError('Pulse durations can not be empty')
+            if any([i < 0 for i in pause_durations]):
+                raise ValueError("Pulse durations cannot be negative.")
+
+            background_ir_percent = float(self.background_ir_entry.get())
+
+            if not (0 <= background_ir_percent <= 100):
+                raise ValueError("Background IR % must be between 0 and 100.")
+
+            return ExperParams(n_repeats, intensities, pulse_durations, pause_durations, background_ir_percent)
+        except ValueError as e:
+            messagebox.showerror("Input Error", f"Invalid input: {e}")
+            return None
+        except Exception as e:
+            messagebox.showerror("Error", f"An unexpected error occurred: {e}")
+            return None
+        '''
+
+    def _start_experiment(self):
+        # params = self._parse_input()
+        # if params is None:
+        #     return
+        params = self.experiment_parameters
+        if not str(params): # no parameters inside
+            return
+
+        if self.experiment_thread and self.experiment_thread.is_alive():
+            messagebox.showinfo("Info", "Experiment is already running.")
+            return
+
+        self.start_button.config(state=tk.DISABLED)
+        self.abort_button.config(state=tk.NORMAL)
+        self.abort_flag.clear() # Clear the abort flag for a new run
+        self.progress_queue = queue.Queue() # Create the queue
+
+        # Reset progress display
+        self.progress_var.set("Progress: Starting...")
+        self.time_var.set("Time: 00:00:00")
+        self.repeat_no_var.set(f"Repeat no: 0/{params.n_repeats}")
+        self.prev_stim_var.set("Prev stim: N/A")
+        self.next_stim_var.set("Next stim: N/A")
+
+        # Start the experiment in a new thread
+        self.experiment_thread = threading.Thread(target=self._run_experiment, args=(params,), daemon=True)
+        self.experiment_thread.start()
+
+    def _run_experiment(self, params: StimulationParams):
+        recordings_dir = '/media/linlab/dataDrive/quadrantArena/data'
+        change_camera_recordings_dir(recordings_dir)
+        self.videoRecorder = VideoRecorder()
+        
+        logging.basicConfig(filename=os.path.splitext(self.videoRecorder.out_filename)[0]+'.log', level=logging.INFO)
+        
+        self.envLogger = TempHumidLogger()
+        self.envLogger.startLogging()
+
+        self.videoRecorder.start_recording()
+        self.videoRecorder.enable_logging()
+
+        self.experCtrl = ExperimentController(self.experiment_parameters)
+        self.experCtrl.run()
+
+    def _monitor_queue(self):
+        """
+        Check the queue for messages from the ExperimentController thread.
+        This runs on the main GUI thread.
+        """
+        try:
+            # Get all messages currently in the queue
+            while True:
+                msg = self.progress_queue.get_nowait()
+                # Process the message
+                if msg['type'] == 'progress':
+                    self.progress_var.set(msg['value'])
+                elif msg['type'] == 'repeat':
+                    self.repeat_no_var.set("Repeat no: " + msg['value'])
+                elif msg['type'] == 'light':
+                    self.lightStatus_var.set(msg['value'])
+                elif msg['type'] == 'pulse':
+                    self.pulse_dur_var.set("pulse duration: " + msg['value']+ 's')
+                elif msg['type'] == 'pause':
+                    self.pause_dur_var.set("pause duration: " + msg['value']+ 's')
+                elif msg['type'] == 'error': # not in use thus far
+                    messagebox.showerror("Experiment Error", msg['value'])
+                    self._experiment_finished(aborted=True)
+                    return # Stop polling                
+                elif msg['type'] == 'status': # not in use thus far
+                    if msg['value'] == 'finished':
+                        self._experiment_finished(aborted=False)
+                    elif msg['value'] == 'aborted':
+                        self._experiment_finished(aborted=True)
+                    return # Stop polling
+            currTime = datetime.now() - self._start_time
+            self.time_var.set("Time: "+ str(currTime[:-5]))
+        except queue.Empty:
+            # If the queue is empty, do nothing and check again later
+            pass
+        # Reschedule this function to run again
+        self.root.after(2., self._monitor_queue)        
+
+
+    def _run_experiment_simulated(self, params: StimulationParams):
+        """Simulates an experiment run."""
+        start_time = time.monotonic()
+        total_stimulations = params.n_repeats * len(params.intensities)
+        stim_count = 0
+        prev_stim_intensity = "N/A"
+
+        try:
+            for repeat_idx in range(params.n_repeats):
+                if self.abort_flag.is_set():
+                    break # Abort if flag is set
+
+                for stim_idx, intensity in enumerate(params.intensities):
+                    if self.abort_flag.is_set():
+                        break # Abort if flag is set
+
+                    current_stim_time = time.monotonic() - start_time
+                    elapsed_h = int(current_stim_time // 3600)
+                    elapsed_m = int((current_stim_time % 3600) // 60)
+                    elapsed_s = int(current_stim_time % 60)
+                    time_str = f"{elapsed_h:02}:{elapsed_m:02}:{elapsed_s:02}"
+
+                    stim_count += 1
+                    progress_percent = (stim_count / total_stimulations) * 100
+
+                    # Determine next stimulation for display
+                    next_stim_intensity = "N/A"
+                    if repeat_idx < params.n_repeats - 1 or stim_idx < len(params.intensities) - 1:
+                        if stim_idx < len(params.intensities) - 1:
+                            next_stim_intensity = f"{params.intensities[stim_idx + 1]:.1f}"
+                        else: # Next repeat
+                            next_stim_intensity = f"{params.intensities[0]:.1f}"
+
+
+                    self.root.after(0, self._update_progress_gui,
+                                    f"Progress: {progress_percent:.1f}% ({stim_count}/{total_stimulations})",
+                                    time_str,
+                                    f"Repeat no: {repeat_idx + 1}/{params.n_repeats}",
+                                    f"Prev stim: {prev_stim_intensity}",
+                                    f"Next stim: {next_stim_intensity}")
+
+                    print(f"Executing: Repeat {repeat_idx+1}, Intensity {intensity}, Pulse Duration {params.pulse_durations}")
+                    # Simulate pulse duration
+                    time.sleep(params.pulse_durations) # This would be where you trigger hardware
+
+                    prev_stim_intensity = f"{intensity:.1f}"
+
+                    if self.abort_flag.is_set():
+                        break # Abort if flag is set
+
+                    # Simulate pause duration, but only if not the very last stimulation
+                    if not (repeat_idx == params.n_repeats - 1 and stim_idx == len(params.intensities) - 1):
+                         time.sleep(params.pause_durations) # This would be where you have a pause between stims
+
+        except Exception as e:
+            self.root.after(0, messagebox.showerror, "Experiment Error", f"An error occurred during experiment: {e}")
+        finally:
+            self.root.after(0, self._experiment_finished)
+            if self.abort_flag.is_set():
+                print("Experiment aborted.")
+            else:
+                print("Experiment finished.")
+
+    def _update_progress_gui(self, progress, time_str, repeat_no, prev_stim, next_stim):
+        """Updates the GUI progress indicators. Called from the experiment thread via after()."""
+        self.progress_var.set(progress)
+        self.time_var.set(f"Time: {time_str}")
+        self.repeat_no_var.set(repeat_no)
+        self.prev_stim_var.set(prev_stim)
+        self.next_stim_var.set(next_stim)
+
+    def _abort_experiment(self):
+        """Sets the abort flag to stop the experiment thread."""
+        if messagebox.askyesno("Abort Experiment", "Are you sure you want to abort the experiment?"):
+            self.abort_flag.set()
+            # The _experiment_finished will be called by the thread when it naturally exits.
+            # We can disable buttons immediately if desired, but waiting for the thread to
+            # properly clean up is generally safer.
+
+    def _experiment_finished(self):
+        """Called when the experiment thread has completed or been aborted."""
+        self.start_button.config(state=tk.NORMAL)
+        self.abort_button.config(state=tk.DISABLED)
+        if not self.abort_flag.is_set(): # If not aborted, it finished normally
+            self.progress_var.set("Progress: Complete")
+            messagebox.showinfo("Experiment", "Experiment finished successfully!")
+        else:
+            self.progress_var.set("Progress: Aborted")
+            messagebox.showinfo("Experiment", "Experiment aborted by user.")
+
+# Main part of the application
+if __name__ == "__main__":
+    root = tk.Tk()
+    app = ExperimentApp(root)
+    root.mainloop()

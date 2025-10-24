@@ -5,7 +5,8 @@ import logging
 import time
 from datetime import datetime
 from ArenaCommander import ArenaCommander
-
+import threading
+import queue
 
 
 # @dataclass(frozen=True)
@@ -24,11 +25,20 @@ class StimulationParams(dict): #instead of dataclass
         self[name] = value
     def __repr__(self):
         return ' '.join([f'{key}={value}' for key,value in self.items()])
+    def estimate_duration(self):
+        try:
+            maxFactor = max(( len(var) for var in 
+                            (self.intensities, self.pulseDuration, self.pauseDuration) 
+                            if isinstance(var,(list,tuple)) ))
+            pulseDur = sum(self.pulseDuration)/len(self.pulseDuration) if isinstance(self.pulseDuration, (list,tuple)) else self.pulseDuration
+            pauseDur = sum(self.pauseDuration)/len(self.pauseDuration) if isinstance(self.pauseDuration, (list,tuple)) else self.pulseDuration
+            return self.nRepeats * maxFactor * (pulseDur+pauseDur)
+        except KeyError:
+            return 0.
 
-    # def __repr__
 
 class ExperimentController():
-    def __init__(self, params):
+    def __init__(self, params, abort_flag: threading.Event = None , progress_queue: queue.Queue = None):
         if isinstance(params, dict):
             self.experParams = StimulationParams(params)
         else:
@@ -51,6 +61,14 @@ class ExperimentController():
         self._construct_run_variables()
 
         self.ac = ArenaCommander()
+
+        if progress_queue: # a sign that we're nto using the GUI or anything
+            self.progress_queue = progress_queue
+            self.abort_flag = abort_flag
+        else:
+            self._send_update = lambda *args: None
+
+
 
     def _construct_run_variables(self):
         """out of the given parameters, make some iterables to be used in run function"""
@@ -88,6 +106,10 @@ class ExperimentController():
         # logging.info(f'{pulseDuration=}')
         # logging.info(f'{pauseDuration=}')
         # logging.info(f'{intensities=}')
+    
+    def _send_update(self, msg_type: str, value: any):
+        """Helper to put a structured message on the queue."""
+        self.progress_queue.put({'type': msg_type, 'value': value})
 
     def run(self):
         ac = self.ac
@@ -103,8 +125,10 @@ class ExperimentController():
             intensities_ori = list(self._intensities)
             pulseDur_ori = list(self._pulseDur)
             pauseDur_ori = list(self._pauseDur)
+            self._send_update('progress', 'running')
             time.sleep(60.)
             for rep in range(self.experParams['nRepeats']):
+                self._send_update('repeat', str(rep))
                 sorting = self._orderFunc() # this needs work
                 # intensities = intensities_ori.copy()
                 # pulseDur = pulseDur_ori.copy()
@@ -119,11 +143,15 @@ class ExperimentController():
                 logging.info(f'repeatParams\trepeat={rep} intensities')
                 # for i in range(self.iterLen):
                 for intens, pulse, pause in zip(intensities, pulseDur, pauseDur):
+                    self._send_update('intensity', str(intens))
+                    self._send_update('pulse', str(pulse))
+                    self._send_update('pause', str(pause))
                     time.sleep(pause)
 
                     # print(f'timestamp\t{datetime.now().strftime('%H:%M:%S.%f')}\tintensity={intens}')
                     print(f"{datetime.now().strftime('%H:%M:%S.%f')} intensity={intens} pattern=1010")
                     logging.info(f"lightCmd\ttime={datetime.now().strftime('%H:%M:%S.%f')} intensity={intens} pattern=1010")
+                    self._send_update('light', 'ON at 1010')
                     ac.red_target(intens, '1010')
                     ac.on()
                     time.sleep(pulse)
@@ -131,17 +159,20 @@ class ExperimentController():
                     ac.red_all(0)
                     # logging.info(f'{datetime.now()}\tintensity=0')
                     logging.info(f"lightCmd\ttime={datetime.now().strftime('%H:%M:%S.%f')} intensity=0, pattern=1010")
+                    self._send_update('light', 'light OFF')
 
                     time.sleep(pause)
                     # print(f'{datetime.now()}\tintensity={intens}')
                     print(f"{datetime.now().strftime('%H:%M:%S.%f')} intensity={intens} pattern=0101")
                     logging.info(f"lightCmd\ttime={datetime.now().strftime('%H:%M:%S.%f')} intensity={intens} pattern=0101")
+                    self._send_update('light', 'ON at 0101')
                     ac.red_target(intens, '0101')
                     ac.on()
                     time.sleep(pulse)
                     ac.off()
                     ac.red_all(0)
                     logging.info(f"lightCmd\ttime={datetime.now().strftime('%H:%M:%S.%f')} intensity=0 pattern=0101")
+                    self._send_update('light', 'light OFF')
 
         # ac.ir(0)
         # ac.off()
