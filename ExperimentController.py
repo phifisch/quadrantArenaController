@@ -31,7 +31,8 @@ class StimulationParams(dict): #instead of dataclass
                             (self.intensities, self.pulseDuration, self.pauseDuration) 
                             if isinstance(var,(list,tuple)) ))
             pulseDur = sum(self.pulseDuration)/len(self.pulseDuration) if isinstance(self.pulseDuration, (list,tuple)) else self.pulseDuration
-            pauseDur = sum(self.pauseDuration)/len(self.pauseDuration) if isinstance(self.pauseDuration, (list,tuple)) else self.pulseDuration
+            pauseDur = sum(self.pauseDuration)/len(self.pauseDuration) if isinstance(self.pauseDuration, (list,tuple)) else self.pauseDuration
+            # print (self.nRepeats, maxFactor, pulseDur, pauseDur)
             return self.nRepeats * maxFactor * (pulseDur+pauseDur)
         except KeyError:
             return 0.

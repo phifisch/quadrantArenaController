@@ -33,17 +33,17 @@ class ExperimentApp:
         # These will be linked to the entry widgets
         self.n_repeats_var = tk.StringVar(value="1")
         self.intensities_var = tk.StringVar(value="0.0")
-        self.pulse_durations_var = tk.StringVar(value="0.0")
-        self.pause_durations_var = tk.StringVar(value="0.0")
-        self.background_ir_var = tk.StringVar(value="0.0")
+        self.pulse_durations_var = tk.StringVar(value="30.0")
+        self.pause_durations_var = tk.StringVar(value="30.0")
+        self.background_ir_var = tk.StringVar(value="25.")
         self.total_time_var = tk.StringVar(value="Total Est. Time: 00:00:00")
 
         # Add traces: self._on_param_change will be called on any "write" operation
-        self.n_repeats_var.trace_add("w", self._on_param_change)
-        self.intensities_var.trace_add("w", self._on_param_change)
-        self.pulse_durations_var.trace_add("w", self._on_param_change)
-        self.pause_durations_var.trace_add("w", self._on_param_change)
-        self.background_ir_var.trace_add("w", self._on_param_change) # Also validate this one
+        self.n_repeats_var.trace_add("write", self._on_param_change)
+        self.intensities_var.trace_add("write", self._on_param_change)
+        self.pulse_durations_var.trace_add("write", self._on_param_change)
+        self.pause_durations_var.trace_add("write", self._on_param_change)
+        self.background_ir_var.trace_add("write", self._on_param_change) # Also validate this one
 
         self._create_widgets()
         self._layout_widgets()
@@ -77,9 +77,9 @@ class ExperimentApp:
         ttk.Label(self.settings_frame, text="Background IR %:").grid(row=4, column=0, sticky="w", padx=5, pady=2)
         self.background_ir_entry = ttk.Entry(self.settings_frame, textvariable=self.background_ir_var)
 
-        # --- Total Time Label (NEW) ---
+        # --- Total Time Label ---
         self.total_time_label = ttk.Label(self.settings_frame, textvariable=self.total_time_var,
-                                          font=('TkDefaultFont', 9, 'italic'), foreground="blue")
+                                          font=('TkDefaultFont', 9, 'italic'), foreground="blue").grid(row=5, column=0, sticky="w", padx=5, pady=2)
         
         # --- Right Panel: Progress ---
         self.progress_frame = ttk.LabelFrame(self.root, text="Progress Status")
@@ -123,7 +123,7 @@ class ExperimentApp:
         self.root.rowconfigure(0, weight=1)
 
     def _verify_str_is_valid_list(self, paramstr: str) -> True:
-        return (not bool(len(paramstr.strip(' 123456789.,[]'))))
+        return (not bool(len(paramstr.strip(' 0123456789.,[]'))))
     
     def _format_seconds_to_hms(self, total_seconds):
         """Helper to format seconds into HH:MM:SS string."""
@@ -167,7 +167,7 @@ class ExperimentApp:
 
         # --- Validate Pulse durations ---
         try:
-            pulse_durations = float(self.pulse_durations_var.get())
+            pulse_durations = self.pulse_durations_var.get()
             if not self._verify_str_is_valid_list(pulse_durations):
                 raise ValueError('Puase durations have wrong format! Use only numbers (w/wo decimal point) and commas')
             pulse_durations = [float(x.strip()) for x in pulse_durations.split(',') if x.strip()]
@@ -176,7 +176,7 @@ class ExperimentApp:
                 raise ValueError('Pulse duration can not be empty')
             # else: 
             #     n_intensities = len(pulse_durations)
-            if any([i < 0 for i in intensities]): 
+            if any([i < 0 for i in pulse_durations]): 
                 raise ValueError("Negative values not allowed")
             self.pulse_durations_entry.config(style="TEntry")
         except (ValueError, TypeError):
@@ -186,7 +186,7 @@ class ExperimentApp:
 
         # --- Validate Pause durations ---
         try:
-            pause_durations = float(self.pulse_durations_var.get())
+            pause_durations = self.pause_durations_var.get()
             if not self._verify_str_is_valid_list(pause_durations):
                 raise ValueError('Pauses have wrong format! Use only numbers (w/wo decimal point) and commas')
             pause_durations = [float(x.strip()) for x in pause_durations.split(',') if x.strip()]
@@ -222,11 +222,11 @@ class ExperimentApp:
         self.start_button.config(state=tk.NORMAL)
         self.experiment_parameters.nRepeats = n_repeats
         self.experiment_parameters.intensities = intensities
-        self.experiment_parameters.pauseDuration = pulse_durations if len(pulse_durations>1) else pulse_durations[0]
-        self.experiment_parameters.pauseDuration = pause_durations if len(pause_durations>1) else pause_durations[0]
+        self.experiment_parameters.pulseDuration = pulse_durations if len(pulse_durations)>1 else pulse_durations[0]
+        self.experiment_parameters.pauseDuration = pause_durations if len(pause_durations)>1 else pause_durations[0]
 
         # --- Perform Calculation ---
-        total_stimulations = n_repeats * n_intensities
+        # total_stimulations = n_repeats * n_intensities
         # if total_stimulations == 0:
         #     total_seconds = 0
         # else:
