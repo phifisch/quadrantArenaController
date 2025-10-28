@@ -63,13 +63,18 @@ class ExperimentController():
 
         self.ac = ArenaCommander()
 
-        if progress_queue: # a sign that we're nto using the GUI or anything
+        if progress_queue: # a sign that we're using the GUI
             self.progress_queue = progress_queue
             self.abort_flag = abort_flag
+            print("initiated with threading and queue")
         else:
-            self._send_update = lambda *args: None
+            self._send_update = lambda *args: None # dummy function
 
 
+    def estimate_duration(self):
+        """derive a function that extends the StimulationParams class, 
+        because this class has more information about the actual experiment and its logic"""
+        return self.experParams.estimate_duration * 2 + 60 # every stim runs twice (0101,1010) plus extra waiting
 
     def _construct_run_variables(self):
         """out of the given parameters, make some iterables to be used in run function"""
@@ -114,67 +119,93 @@ class ExperimentController():
 
     def run(self):
         ac = self.ac
-        with self.ac as ac: #__enter__ returns self
-            ac.reset()
-            ac.ir(self.experParams.backgroundIRintensity)
-            ac.red_all(0)
-            # ac.on()
-            # use on() and off() in loop instead of setting 0 intensity 
-            # --> makes signal LED turn on/off as it should
-            self._log_beginning()
-            #make sure these are indexable sequences, because of re-shuffling
-            intensities_ori = list(self._intensities)
-            pulseDur_ori = list(self._pulseDur)
-            pauseDur_ori = list(self._pauseDur)
-            self._send_update('progress', 'running')
-            time.sleep(60.)
-            for rep in range(self.experParams['nRepeats']):
-                self._send_update('repeat', str(rep))
-                sorting = self._orderFunc() # this needs work
-                # intensities = intensities_ori.copy()
-                # pulseDur = pulseDur_ori.copy()
-                # pauseDur = pauseDur_ori.copy()
-                # intensities = [intensities[ix] for ix in sorting] #so does this
-                # pulseDur = [pulseDur[ix] for ix in sorting] #and here
-                # pauseDur = [pauseDur[ix] for ix in sorting] # and here
-                intensities = [intensities_ori[ix] for ix in sorting] #so does this
-                pulseDur = [pulseDur_ori[ix] for ix in sorting] #and here
-                pauseDur = [pauseDur_ori[ix] for ix in sorting] # and here
-                
-                logging.info(f'repeatParams\trepeat={rep} intensities')
-                # for i in range(self.iterLen):
-                for intens, pulse, pause in zip(intensities, pulseDur, pauseDur):
-                    self._send_update('intensity', str(intens))
-                    self._send_update('pulse', str(pulse))
-                    self._send_update('pause', str(pause))
-                    time.sleep(pause)
+        try:
 
-                    # print(f'timestamp\t{datetime.now().strftime('%H:%M:%S.%f')}\tintensity={intens}')
-                    print(f"{datetime.now().strftime('%H:%M:%S.%f')} intensity={intens} pattern=1010")
-                    logging.info(f"lightCmd\ttime={datetime.now().strftime('%H:%M:%S.%f')} intensity={intens} pattern=1010")
-                    self._send_update('light', 'ON at 1010')
-                    ac.red_target(intens, '1010')
-                    ac.on()
-                    time.sleep(pulse)
-                    ac.off()
-                    ac.red_all(0)
-                    # logging.info(f'{datetime.now()}\tintensity=0')
-                    logging.info(f"lightCmd\ttime={datetime.now().strftime('%H:%M:%S.%f')} intensity=0, pattern=1010")
-                    self._send_update('light', 'light OFF')
+            with self.ac as ac: #__enter__ returns self
+                ac.reset()
+                ac.ir(self.experParams.backgroundIRintensity)
+                ac.red_all(0)
+                # ac.on()
+                # use on() and off() in loop instead of setting 0 intensity 
+                # --> makes signal LED turn on/off as it should
+                self._log_beginning()
+                #make sure these are indexable sequences, because of re-shuffling
+                intensities_ori = list(self._intensities)
+                pulseDur_ori = list(self._pulseDur)
+                pauseDur_ori = list(self._pauseDur)
+                self._send_update('status', 'running')
+                time.sleep(60.)
+                if self.abort_flag.is_set():   raise AbortedExperiment_Exception
+                for rep in range(self.experParams['nRepeats']):
+                    self._send_update('repeat', str(rep+1))
+                    sorting = self._orderFunc() # this needs work
+                    # intensities = intensities_ori.copy()
+                    # pulseDur = pulseDur_ori.copy()
+                    # pauseDur = pauseDur_ori.copy()
+                    # intensities = [intensities[ix] for ix in sorting] #so does this
+                    # pulseDur = [pulseDur[ix] for ix in sorting] #and here
+                    # pauseDur = [pauseDur[ix] for ix in sorting] # and here
+                    intensities = [intensities_ori[ix] for ix in sorting] #so does this
+                    pulseDur = [pulseDur_ori[ix] for ix in sorting] #and here
+                    pauseDur = [pauseDur_ori[ix] for ix in sorting] # and here
+                    
+                    logging.info(f'repeatParams\trepeat={rep} intensities')
+                    # for i in range(self.iterLen):
+                    for intens, pulse, pause in zip(intensities, pulseDur, pauseDur):
+                        self._send_update('intensity', str(intens))
+                        self._send_update('pulse', str(pulse))
+                        self._send_update('pause', str(pause))
+                        time.sleep(pause)
+                        if self.abort_flag.is_set():   raise AbortedExperiment_Exception
 
-                    time.sleep(pause)
-                    # print(f'{datetime.now()}\tintensity={intens}')
-                    print(f"{datetime.now().strftime('%H:%M:%S.%f')} intensity={intens} pattern=0101")
-                    logging.info(f"lightCmd\ttime={datetime.now().strftime('%H:%M:%S.%f')} intensity={intens} pattern=0101")
-                    self._send_update('light', 'ON at 0101')
-                    ac.red_target(intens, '0101')
-                    ac.on()
-                    time.sleep(pulse)
-                    ac.off()
-                    ac.red_all(0)
-                    logging.info(f"lightCmd\ttime={datetime.now().strftime('%H:%M:%S.%f')} intensity=0 pattern=0101")
-                    self._send_update('light', 'light OFF')
+                        # print(f'timestamp\t{datetime.now().strftime('%H:%M:%S.%f')}\tintensity={intens}')
+                        print(f"{datetime.now().strftime('%H:%M:%S.%f')} intensity={intens} pattern=1010")
+                        logging.info(f"lightCmd\ttime={datetime.now().strftime('%H:%M:%S.%f')} intensity={intens} pattern=1010")
+                        self._send_update('light', 'ON at 1010')
+                        ac.red_target(intens, '1010')
+                        ac.on()
+                        time.sleep(pulse)
+                        if self.abort_flag.is_set():   raise AbortedExperiment_Exception
+                        ac.off()
+                        ac.red_all(0)
+                        # logging.info(f'{datetime.now()}\tintensity=0')
+                        logging.info(f"lightCmd\ttime={datetime.now().strftime('%H:%M:%S.%f')} intensity=0, pattern=1010")
+                        self._send_update('light', 'light OFF')
+
+                        if self.abort_flag.is_set():   raise AbortedExperiment_Exception
+                        time.sleep(pause)
+                        if self.abort_flag.is_set():   raise AbortedExperiment_Exception
+                        # print(f'{datetime.now()}\tintensity={intens}')
+                        print(f"{datetime.now().strftime('%H:%M:%S.%f')} intensity={intens} pattern=0101")
+                        logging.info(f"lightCmd\ttime={datetime.now().strftime('%H:%M:%S.%f')} intensity={intens} pattern=0101")
+                        self._send_update('light', 'ON at 0101')
+                        ac.red_target(intens, '0101')
+                        ac.on()
+                        if self.abort_flag.is_set():   raise AbortedExperiment_Exception
+                        time.sleep(pulse)
+                        ac.off()
+                        ac.red_all(0)
+                        if self.abort_flag.is_set():   raise AbortedExperiment_Exception
+                        logging.info(f"lightCmd\ttime={datetime.now().strftime('%H:%M:%S.%f')} intensity=0 pattern=0101")
+                        self._send_update('light', 'light OFF')
+            
+        except AbortedExperiment_Exception: # this is just to get out of inner loop
+            logging.info("status\taborted by user")
+            self._send_update('status', 'aborted') # signal to GUI controller in case
+        except Exception as e: # report everythin else
+            logging.info(f"status\taborted by error <{str(e)}>")
+            self._send_update('status', 'aborted') 
+        else:
+            self._send_update('status', 'finished')
+
+
+
+
 
         # ac.ir(0)
         # ac.off()
         # ac.close() # obsolete because context manager
+
+
+class AbortedExperiment_Exception(Exception):
+    pass

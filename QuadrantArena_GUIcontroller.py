@@ -1,7 +1,6 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 # from dataclasses import dataclass, field
-from ExperimentController import StimulationParams, ExperimentController
 import threading
 import time
 from datetime import datetime
@@ -35,7 +34,7 @@ class ExperimentApp:
         self.intensities_var = tk.StringVar(value="0.0")
         self.pulse_durations_var = tk.StringVar(value="30.0")
         self.pause_durations_var = tk.StringVar(value="30.0")
-        self.background_ir_var = tk.StringVar(value="25.")
+        self.background_ir_var = tk.StringVar(value="20.")
         self.total_time_var = tk.StringVar(value="Total Est. Time: 00:00:00")
 
         # Add traces: self._on_param_change will be called on any "write" operation
@@ -79,7 +78,9 @@ class ExperimentApp:
 
         # --- Total Time Label ---
         self.total_time_label = ttk.Label(self.settings_frame, textvariable=self.total_time_var,
-                                          font=('TkDefaultFont', 9, 'italic'), foreground="blue").grid(row=5, column=0, sticky="w", padx=5, pady=2)
+                                          font=('TkDefaultFont', 9, 'italic'), foreground="blue").grid(row=5, column=0, sticky="w", padx=5, pady=4)
+        
+        self.update_IR_button = ttk.Button(self.settings_frame, text='set IR now', command=self._set_IR_intensity).grid(row=5, column=1, sticky="w", padx=10, pady=2)
         
         # --- Right Panel: Progress ---
         self.progress_frame = ttk.LabelFrame(self.root, text="Progress Status")
@@ -234,7 +235,7 @@ class ExperimentApp:
         #     # Total time is (stimulations * time_per) minus the *last* pause
         #     total_seconds = (total_stimulations * time_per_stim) - pause_dur
         #     if total_seconds < 0: total_seconds = 0 # Handle edge case of 1 stim
-        total_seconds = self.experiment_parameters.estimate_duration()
+        total_seconds = 2 * self.experiment_parameters.estimate_duration()
         time_str = self._format_seconds_to_hms(total_seconds)
         self.total_time_var.set(f"Total Est. Time: {time_str}")
 
@@ -310,13 +311,17 @@ class ExperimentApp:
         # Reset progress display
         self.progress_var.set("Progress: Starting...")
         self.time_var.set("Time: 00:00:00")
-        self.repeat_no_var.set(f"Repeat no: 0/{params.n_repeats}")
-        self.prev_stim_var.set("Prev stim: N/A")
-        self.next_stim_var.set("Next stim: N/A")
+        self.repeat_no_var.set(f"Repeat no: 0/{params.nRepeats}")
+        # self.pulse_dur_var = tk.StringVar(value="pulse duration: N/A")
+        # self.pause_dur_var = tk.StringVar(value="pause duration: N/A")
+        self.lightStatus_var = tk.StringVar(value="light stimulus pending")        # self.prev_stim_var.set("Prev stim: N/A")
+        # self.next_stim_var.set("Next stim: N/A")
 
         # Start the experiment in a new thread
         self.experiment_thread = threading.Thread(target=self._run_experiment, args=(params,), daemon=True)
         self.experiment_thread.start()
+
+        self.root.after(100, self._monitor_queue)
 
     def _run_experiment(self, params: StimulationParams):
         recordings_dir = '/media/linlab/dataDrive/quadrantArena/data'
@@ -331,8 +336,21 @@ class ExperimentApp:
         self.videoRecorder.start_recording()
         self.videoRecorder.enable_logging()
 
-        self.experCtrl = ExperimentController(self.experiment_parameters)
+        # self.experCtrl = ExperimentController(self.experiment_parameters)
+        self.experCtrl = ExperimentController(self.experiment_parameters, self.abort_flag, self.progress_queue )
         self.experCtrl.run()
+
+    def _set_IR_intensity(self):
+        IRvalue = float( self.background_ir_var.get() )
+        ac = ArenaCommander()
+        try:
+            ac.open()
+            ac.reset()
+            ac.ir(IRvalue)
+        except Exception as er:
+            raise er
+        finally:
+            ac.close()
 
     def _monitor_queue(self):
         """
@@ -343,11 +361,15 @@ class ExperimentApp:
             # Get all messages currently in the queue
             while True:
                 msg = self.progress_queue.get_nowait()
+                # if msg:
+                #     print(msg)
                 # Process the message
                 if msg['type'] == 'progress':
                     self.progress_var.set(msg['value'])
                 elif msg['type'] == 'repeat':
                     self.repeat_no_var.set("Repeat no: " + msg['value'])
+                elif msg['type'] == 'intensity':
+                    self.light_intensity_var.set(f"light intensity: {msg['value']}%")
                 elif msg['type'] == 'light':
                     self.lightStatus_var.set(msg['value'])
                 elif msg['type'] == 'pulse':
@@ -358,30 +380,38 @@ class ExperimentApp:
                     messagebox.showerror("Experiment Error", msg['value'])
                     self._experiment_finished(aborted=True)
                     return # Stop polling                
-                elif msg['type'] == 'status': # not in use thus far
-                    if msg['value'] == 'finished':
-                        self._experiment_finished(aborted=False)
+                elif msg['type'] == 'status':
+                    if msg['value'] == 'running':
+                        self.progress_var.set(msg['value'])
+                    elif msg['value'] == 'finished':
+                        self.progress_var.set("Progress: " + msg['value'])
+                        self._experiment_finished()
+                        return # Stop polling
                     elif msg['value'] == 'aborted':
-                        self._experiment_finished(aborted=True)
-                    return # Stop polling
+                        # aborted by user or because of error
+                        if not self.abort_flag.is_set():
+                            self.root.after(0, messagebox.showerror, "Experiment Error", f"An error occurred during experiment: {e}")
+                        self._experiment_finished()
+                        return # Stop polling
             currTime = datetime.now() - self._start_time
             self.time_var.set("Time: "+ str(currTime[:-5]))
         except queue.Empty:
             # If the queue is empty, do nothing and check again later
             pass
         # Reschedule this function to run again
-        self.root.after(2., self._monitor_queue)        
+        finally:
+            self.root.after(100, self._monitor_queue)
 
 
     def _run_experiment_simulated(self, params: StimulationParams):
         """Simulates an experiment run."""
         start_time = time.monotonic()
-        total_stimulations = params.n_repeats * len(params.intensities)
+        total_stimulations = params.nRepeats * len(params.intensities)
         stim_count = 0
         prev_stim_intensity = "N/A"
 
         try:
-            for repeat_idx in range(params.n_repeats):
+            for repeat_idx in range(params.nRepeats):
                 if self.abort_flag.is_set():
                     break # Abort if flag is set
 
@@ -400,7 +430,7 @@ class ExperimentApp:
 
                     # Determine next stimulation for display
                     next_stim_intensity = "N/A"
-                    if repeat_idx < params.n_repeats - 1 or stim_idx < len(params.intensities) - 1:
+                    if repeat_idx < params.nRepeats - 1 or stim_idx < len(params.intensities) - 1:
                         if stim_idx < len(params.intensities) - 1:
                             next_stim_intensity = f"{params.intensities[stim_idx + 1]:.1f}"
                         else: # Next repeat
@@ -410,7 +440,7 @@ class ExperimentApp:
                     self.root.after(0, self._update_progress_gui,
                                     f"Progress: {progress_percent:.1f}% ({stim_count}/{total_stimulations})",
                                     time_str,
-                                    f"Repeat no: {repeat_idx + 1}/{params.n_repeats}",
+                                    f"Repeat no: {repeat_idx + 1}/{params.nRepeats}",
                                     f"Prev stim: {prev_stim_intensity}",
                                     f"Next stim: {next_stim_intensity}")
 
@@ -424,7 +454,7 @@ class ExperimentApp:
                         break # Abort if flag is set
 
                     # Simulate pause duration, but only if not the very last stimulation
-                    if not (repeat_idx == params.n_repeats - 1 and stim_idx == len(params.intensities) - 1):
+                    if not (repeat_idx == params.nRepeats - 1 and stim_idx == len(params.intensities) - 1):
                          time.sleep(params.pause_durations) # This would be where you have a pause between stims
 
         except Exception as e:
@@ -448,12 +478,13 @@ class ExperimentApp:
         """Sets the abort flag to stop the experiment thread."""
         if messagebox.askyesno("Abort Experiment", "Are you sure you want to abort the experiment?"):
             self.abort_flag.set()
-            # The _experiment_finished will be called by the thread when it naturally exits.
-            # We can disable buttons immediately if desired, but waiting for the thread to
-            # properly clean up is generally safer.
-
+        
+    # The _experiment_finished will be called by the thread when it naturally exits.
+    # We can disable buttons immediately if desired, but waiting for the thread to
+    # properly clean up is generally safer.
     def _experiment_finished(self):
         """Called when the experiment thread has completed or been aborted."""
+        print("experiment has finished")
         self.start_button.config(state=tk.NORMAL)
         self.abort_button.config(state=tk.DISABLED)
         if not self.abort_flag.is_set(): # If not aborted, it finished normally
@@ -462,6 +493,19 @@ class ExperimentApp:
         else:
             self.progress_var.set("Progress: Aborted")
             messagebox.showinfo("Experiment", "Experiment aborted by user.")
+        # guard against case when user has never started experiment
+        try:
+            self.videoRecorder
+            time.sleep(2)
+            self.videoRecorder.stop_recording()
+            self.envLogger.stopLogging()
+            # clean up the file permissions (because camera needs sudo)
+            os.chown(self.videoRecorder.out_filename, 1000, 1000)
+            os.chown(os.path.splitext(self.videoRecorder.out_filename)[0]+'.log', 1000, 1000)
+        except AttributeError:
+            pass
+
+
 
 # Main part of the application
 if __name__ == "__main__":
