@@ -10,6 +10,7 @@ import threading
 from queue import Queue # thread-safe data structure for frame buffer 
 import signal # for exiting threads cleanly after keyboard interrupts
 import logging
+import time
 
 
 __all__ = ['initCamera', 'start_recording', 'VideoRecorder', 'get__camera_recordings_dir', 'change_camera_recordings_dir']
@@ -299,19 +300,20 @@ class VideoRecorder_FLIR():
 
     def _configure(self):
         # de-initialize first so we can set some settings
-        self.cam.DeInit()
+        # self.cam.DeInit()
+        self.cam.Init()
         # change settings
         self.cam.AcquisitionMode.SetValue(PySpin.AcquisitionMode_Continuous)
-        self.cam.PixelFormat.SetValue(PySpin.PixelFormat_BayerRG8)
-        # self.cam.BinningHorizontal.SetValue(2)
-        # self.cam.BinningVertical.SetValue(2)
+        # self.cam.PixelFormat.SetValue(PySpin.PixelFormat_BayerRG8) # not a valid parameter for this camera, not important
+        self.cam.BinningHorizontal.SetValue(1)
+        self.cam.BinningVertical.SetValue(1)
         # self.cam.Width.SetValue(1920)
         # self.cam.Height.SetValue(1080)
         self.cam.AcquisitionFrameRateEnable.SetValue(True)
         self.cam.AcquisitionFrameRate.SetValue(60)
         self.cam.TLStream.StreamBufferCountMode.SetValue(
             PySpin.StreamBufferCountMode_Manual)
-        self.cam.TLStream.StreamBufferCountManual.SetValue(1)
+        self.cam.TLStream.StreamBufferCountManual.SetValue(5)
         self.cam.TLStream.StreamBufferHandlingMode.SetValue(
             PySpin.StreamBufferHandlingMode_NewestOnly)
         # Turn off auto exposure
@@ -325,12 +327,12 @@ class VideoRecorder_FLIR():
         self.cam.Gamma.SetValue(self.gamma)
 
     def startCam(self):
-        self._configure()
         if not self.cam.IsInitialized():
             self.cam.Init()
             # self._configure()
         else:
             print("camera was already initialised")
+        self._configure()
         self.cam.BeginAcquisition()
 
     def stop(self):
@@ -357,6 +359,12 @@ class VideoRecorder_FLIR():
     def release(self):
         self.stop()
         del self.cam
+        # at least in interactive cli, I needed to clear/release this to release system
+        interfacelist = self.camSystem.GetInterfaces()
+        interfacelist.Clear()
+        del interfacelist
+        # now release it all
+        time.sleep(1)
         self.camSystem.ReleaseInstance()
 
 
@@ -412,7 +420,7 @@ class VideoRecorder_openCV():
         h = self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, h)
         return (w and h)
     
-    def set_ROI(self, ROI_x: Tuple[int,int], ROI_y: Tuple[int,int]):
+    def set_ROI(self, ROI_x: Tuple[int,int], ROIexposure_y: Tuple[int,int]):
         raise NotImplementedError("didn't get round to this")
 
     def fetch_frame(self):

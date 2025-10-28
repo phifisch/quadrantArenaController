@@ -36,6 +36,8 @@ class ExperimentApp:
         self.pause_durations_var = tk.StringVar(value="30.0")
         self.background_ir_var = tk.StringVar(value="20.")
         self.total_time_var = tk.StringVar(value="Total Est. Time: 00:00:00")
+        self.exposure_us_var = tk.StringVar(value="1450.")
+        self.camera_gamma_var = tk.StringVar(value="1.")
 
         # Add traces: self._on_param_change will be called on any "write" operation
         self.n_repeats_var.trace_add("write", self._on_param_change)
@@ -43,11 +45,14 @@ class ExperimentApp:
         self.pulse_durations_var.trace_add("write", self._on_param_change)
         self.pause_durations_var.trace_add("write", self._on_param_change)
         self.background_ir_var.trace_add("write", self._on_param_change) # Also validate this one
+        self.exposure_us_var.trace_add("write", self._on_param_change) # Also validate this one
+        self.camera_gamma_var.trace_add("write", self._on_param_change) # Also validate this one
 
         self._create_widgets()
         self._layout_widgets()
 
         self.experiment_parameters = StimulationParams() # initiate empty
+        self.cameraParams = {} # this one empty too, to allow default arguments in camera class when left empty
 
         # Run the validation/calculation once at startup
         self._on_param_change()
@@ -79,9 +84,15 @@ class ExperimentApp:
         # --- Total Time Label ---
         self.total_time_label = ttk.Label(self.settings_frame, textvariable=self.total_time_var,
                                           font=('TkDefaultFont', 9, 'italic'), foreground="blue").grid(row=5, column=0, sticky="w", padx=5, pady=4)
-        
+        # button for setting IR live        
         self.update_IR_button = ttk.Button(self.settings_frame, text='set IR now', command=self._set_IR_intensity).grid(row=5, column=1, sticky="w", padx=10, pady=2)
-        
+        # Camera exposure in micorseconds
+        ttk.Label(self.settings_frame, text="camera exposure [µs]: ").grid(row=6, column=0, sticky="w", padx=5, pady=2)
+        self.exposure_us_entry = ttk.Entry(self.settings_frame, textvariable=self.exposure_us_var)
+        # camera acquisition gamma value
+        ttk.Label(self.settings_frame, text="camera gamma: ").grid(row=7, column=0, sticky="w", padx=5, pady=2)
+        self.camera_gamma_entry = ttk.Entry(self.settings_frame, textvariable=self.camera_gamma_var)
+
         # --- Right Panel: Progress ---
         self.progress_frame = ttk.LabelFrame(self.root, text="Progress Status")
         self.progress_var = tk.StringVar(value="Progress: N/A")
@@ -109,8 +120,11 @@ class ExperimentApp:
         self.settings_frame.grid(row=0, column=0, padx=10, pady=10, sticky="nsew")
         for i, widget in enumerate([self.n_repeats_entry, self.intensities_entry,
                                     self.pulse_durations_entry, self.pause_durations_entry,
-                                    self.background_ir_entry]):
+                                    self.background_ir_entry ]):
             widget.grid(row=i, column=1, sticky="ew", padx=5, pady=2)
+        self.exposure_us_entry.grid(row=i+2, column=1, sticky="ew", padx=5, pady=2)
+        self.camera_gamma_entry.grid(row=i+3, column=1, sticky="ew", padx=5, pady=2)
+
         self.settings_frame.columnconfigure(1, weight=1) # Make entry fields expand
 
         self.progress_frame.grid(row=0, column=1, padx=10, pady=10, sticky="nsew")
@@ -219,6 +233,29 @@ class ExperimentApp:
             self.start_button.config(state=tk.DISABLED)
             return
 
+        # validate camera exposure
+        try:
+            exp_us = float(self.exposure_us_var.get())
+            if exp_us <= 0.:   raise ValueError('exposure must be >0')
+            self.exposure_us_entry.config(style="TEntry")
+            self.cameraParams['exposure'] = exp_us
+        except (ValueError, TypeError):
+            self.exposure_us_entry.config(style="Error.TEntry")
+            # all_valid = False  # allow starting without this, so it takes the defalt value
+            del self.cameraParams['exposure'] # when entry is missing, default is used in camera class
+        
+        #vallidate camera gamma value
+        try:
+            cam_gam = float(self.camera_gamma_var.get())
+            if cam_gam <= 0.:   raise ValueError('gamma must be >0')
+            self.camera_gamma_entry.config(style="TEntry")
+            self.cameraParams['gamma'] = cam_gam
+        except (ValueError, TypeError):
+            self.camera_gamma_entry.config(style="Error.TEntry") 
+            # all_valid = False # allow starting without this, so it takes the defalt value
+            del self.cameraParams['gamma'] # when entry is missing, default is used in camera class
+            
+
         # If we get here, all inputs are valid
         self.start_button.config(state=tk.NORMAL)
         self.experiment_parameters.nRepeats = n_repeats
@@ -326,7 +363,7 @@ class ExperimentApp:
     def _run_experiment(self, params: StimulationParams):
         recordings_dir = '/media/linlab/dataDrive/quadrantArena/data'
         change_camera_recordings_dir(recordings_dir)
-        self.videoRecorder = VideoRecorder()
+        self.videoRecorder = VideoRecorder( **self.cameraParams )
         
         logging.basicConfig(filename=os.path.splitext(self.videoRecorder.out_filename)[0]+'.log', level=logging.INFO)
         
@@ -390,7 +427,7 @@ class ExperimentApp:
                     elif msg['value'] == 'aborted':
                         # aborted by user or because of error
                         if not self.abort_flag.is_set():
-                            self.root.after(0, messagebox.showerror, "Experiment Error", f"An error occurred during experiment: {e}")
+                            self.root.after(0, messagebox.showerror, "Experiment Error", f"An error occurred during experiment")
                         self._experiment_finished()
                         return # Stop polling
             currTime = datetime.now() - self._start_time
@@ -485,14 +522,6 @@ class ExperimentApp:
     def _experiment_finished(self):
         """Called when the experiment thread has completed or been aborted."""
         print("experiment has finished")
-        self.start_button.config(state=tk.NORMAL)
-        self.abort_button.config(state=tk.DISABLED)
-        if not self.abort_flag.is_set(): # If not aborted, it finished normally
-            self.progress_var.set("Progress: Complete")
-            messagebox.showinfo("Experiment", "Experiment finished successfully!")
-        else:
-            self.progress_var.set("Progress: Aborted")
-            messagebox.showinfo("Experiment", "Experiment aborted by user.")
         # guard against case when user has never started experiment
         try:
             self.videoRecorder
@@ -501,9 +530,20 @@ class ExperimentApp:
             self.envLogger.stopLogging()
             # clean up the file permissions (because camera needs sudo)
             os.chown(self.videoRecorder.out_filename, 1000, 1000)
-            os.chown(os.path.splitext(self.videoRecorder.out_filename)[0]+'.log', 1000, 1000)
+            try:
+                os.chown(os.path.splitext(self.videoRecorder.out_filename)[0]+'.log', 1000, 1000)
+            except FileNotFoundError: # problem with logging when doing more than one experiment in a row for now
+                pass
         except AttributeError:
             pass
+        self.start_button.config(state=tk.NORMAL)
+        self.abort_button.config(state=tk.DISABLED)
+        if not self.abort_flag.is_set(): # If not aborted, it finished normally
+            self.progress_var.set("Progress: Complete")
+            messagebox.showinfo("Experiment", "Experiment finished successfully!")
+        else:
+            self.progress_var.set("Progress: Aborted")
+            messagebox.showinfo("Experiment", "Experiment aborted by user.")
 
 
 
