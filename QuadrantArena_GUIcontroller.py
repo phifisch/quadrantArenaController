@@ -108,7 +108,7 @@ class ExperimentApp:
         self.total_time_label = ttk.Label(self.settings_frame, textvariable=self.total_time_var,
                                           font=('TkDefaultFont', 9, 'italic'), foreground="blue").grid(row=6, column=0, sticky="w", padx=5, pady=4)
         # button for setting IR live        
-        self.update_IR_button = ttk.Button(self.settings_frame, text='set IR now', command=self._set_IR_intensity).grid(row=5, column=1, sticky="w", padx=10, pady=2)
+        self.update_IR_button = ttk.Button(self.settings_frame, text='set IR now', command=self._set_IR_intensity)
         # Camera exposure in micorseconds
         ttk.Label(self.settings_frame, text="camera exposure [µs]: ").grid(row=7, column=0, sticky="w", padx=5, pady=2)
         self.exposure_us_entry = ttk.Entry(self.settings_frame, textvariable=self.exposure_us_var)
@@ -145,6 +145,7 @@ class ExperimentApp:
                                     self.pulse_durations_entry, self.pause_durations_entry,
                                     self.reorder_method_combo, self.background_ir_entry ]):
             widget.grid(row=i, column=1, sticky="ew", padx=5, pady=2)
+        self.update_IR_button.grid(row=i+1, column=1, sticky = 'w', padx=40, pady=2)
         self.exposure_us_entry.grid(row=i+2, column=1, sticky="ew", padx=5, pady=2)
         self.camera_gamma_entry.grid(row=i+3, column=1, sticky="ew", padx=5, pady=2)
 
