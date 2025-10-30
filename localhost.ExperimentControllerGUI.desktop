@@ -1,0 +1,9 @@
+[Desktop Entry]
+Version=1.0
+Name=QuaXperiment Control
+Comment=Run the experiment control GUI
+Exec=/home/linlab/Documents/quadrantArena/scripts/QuadrantArena_GUIcontroller.py
+Icon=python
+Terminal=false
+Type=Application
+Categories=Science;Utility;Application;

@@ -1,3 +1,5 @@
+#!/home/linlab/pyEnvs/rgbArena/bin/python
+
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 # from dataclasses import dataclass, field
