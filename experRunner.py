@@ -2,10 +2,9 @@ import time
 # import os
 from datetime import datetime
 from cameraStreamer import *
-from random import shuffle
 import logging
 from ArenaCommander import ArenaCommander
-from ExperimentController import StimulationParams, ExperimentController
+from ExperimentController import StimulationParams, ExperimentController, Inverter, Shuffler
 from TempHumidLogger import TempHumidLogger
 import os
 
@@ -21,33 +20,12 @@ intensities = [2**it for it in intensities_log2]
 intensities.append(100)
 # intensities = [4, 16,100]
 
-class Shuffler:
-    def __init__(self, size): #slighlty messy, could use randint
-        self._l = list(range(size))
-    def __call__(self):
-        # while True:
-        shuffle(self._l)
-        return  self._l
-
 # def inverter(size):
 #     """returns a list of numbers 0-<size>, first in order, then revrsing order every time"""
 #     l = list(range(size))
 #     while True:
 #         yield l
 #         yield l[::-1]
-
-class Inverter:
-    def __init__(self, N):
-        # self.N = N
-        self._i = 0
-        self._l = list(range(N))
-    def __call__(self):
-        self._i += 1
-        if self._i % 2 == 1:
-            return self._l
-        else:
-            return self._l[::-1]
-        
 
 experParams = StimulationParams(
     nRepeats=6,
@@ -100,7 +78,6 @@ vrc.stop_recording()
 # because python needs sudo rights when using the FLIR camera, should change ownership at the end
 os.chown(vrc.out_filename, 1000, 1000)
 os.chown(os.path.splitext(vrc.out_filename)[0]+'.log', 1000, 1000)
-
 
 
 

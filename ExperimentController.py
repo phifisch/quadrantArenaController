@@ -7,7 +7,10 @@ from datetime import datetime
 from ArenaCommander import ArenaCommander
 import threading
 import queue
+from random import shuffle
 
+
+__all__ = ['StimulationParams', 'Inverter', 'Shuffler', 'ExperimentController']
 
 # @dataclass(frozen=True)
 class StimulationParams(dict): #instead of dataclass
@@ -38,6 +41,28 @@ class StimulationParams(dict): #instead of dataclass
             return 0.
 
 
+class Inverter:
+    def __init__(self, N):
+        # self.N = N
+        self._i = 0
+        self._l = list(range(N))
+    def __call__(self):
+        self._i += 1
+        if self._i % 2 == 1:
+            return self._l
+        else:
+            return self._l[::-1]
+
+
+class Shuffler:
+    def __init__(self, size): #slighlty messy, could use randint
+        self._l = list(range(size))
+    def __call__(self):
+        # while True:
+        shuffle(self._l)
+        return  self._l
+
+
 class ExperimentController():
     def __init__(self, params, abort_flag: threading.Event = None , progress_queue: queue.Queue = None):
         if isinstance(params, dict):
@@ -48,7 +73,7 @@ class ExperimentController():
                     ['nRepeats', 'intensities', 'pulseDuration','pauseDuration'] ]):
             raise KeyError('some mandatory fields are empty')
         
-        if not 'orderingFunction' in self.experParams: #a callable for shuffling or otherwise sorting
+        if (not 'orderingFunction' in self.experParams) or (self.experParams['orderingFunction'] is None): #a callable for shuffling or otherwise sorting
             size = max([ len(var) for var in self.experParams.values() 
                             if isinstance(var, Iterable)], 
                         default=1)
@@ -197,10 +222,6 @@ class ExperimentController():
             self._send_update('status', 'aborted') 
         else:
             self._send_update('status', 'finished')
-
-
-
-
 
         # ac.ir(0)
         # ac.off()
