@@ -1,5 +1,5 @@
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, filedialog
 # from dataclasses import dataclass, field
 import threading
 import time
@@ -8,7 +8,7 @@ from cameraStreamer import *
 from random import shuffle
 import logging
 from ArenaCommander import ArenaCommander
-from ExperimentController import StimulationParams, ExperimentController
+from ExperimentController import *
 from TempHumidLogger import TempHumidLogger
 import os
 import queue # Import the queue module
@@ -18,6 +18,16 @@ class ExperimentApp:
     def __init__(self, root):
         self.root = root
         self.root.title("Experiment Control")
+
+        # --- New: Create Menu Bar ---
+        self.menubar = tk.Menu(self.root)
+        self.root.config(menu=self.menubar)        
+        file_menu = tk.Menu(self.menubar, tearoff=0)
+        self.menubar.add_cascade(label="File", menu=file_menu)
+        file_menu.add_command(label="Set Storage Location...", command=self._browse_directory)
+        file_menu.add_separator()
+        file_menu.add_command(label="Exit", command=self.root.quit)
+        # --- End of Menu Bar ---
 
         self.experiment_thread = None
         self.abort_flag = threading.Event() # Used to signal the experiment thread to stop
@@ -44,9 +54,12 @@ class ExperimentApp:
         self.intensities_var.trace_add("write", self._on_param_change)
         self.pulse_durations_var.trace_add("write", self._on_param_change)
         self.pause_durations_var.trace_add("write", self._on_param_change)
+        self.reorder_method_var = tk.StringVar(value="None")
         self.background_ir_var.trace_add("write", self._on_param_change) # Also validate this one
         self.exposure_us_var.trace_add("write", self._on_param_change) # Also validate this one
         self.camera_gamma_var.trace_add("write", self._on_param_change) # Also validate this one
+
+        self.storage_location_var = tk.StringVar(value="Not set")
 
         self._create_widgets()
         self._layout_widgets()
@@ -77,20 +90,30 @@ class ExperimentApp:
         ttk.Label(self.settings_frame, text="Pause durations:").grid(row=3, column=0, sticky="w", padx=5, pady=2)
         self.pause_durations_entry = ttk.Entry(self.settings_frame, textvariable=self.pause_durations_var)
 
+        # --- New: Reorder method ---
+        ttk.Label(self.settings_frame, text="Reorder method:").grid(row=4, column=0, sticky="w", padx=5, pady=2)
+        self.reorder_method_var = tk.StringVar(value="None")
+        self.reorder_method_combo = ttk.Combobox(
+            self.settings_frame,
+            textvariable=self.reorder_method_var,
+            values=["None (as listed)", "Invert (Up-Down)", "Shuffle"],
+            state="readonly"  # User can't type a custom value
+        )
+
         # Background IR %
-        ttk.Label(self.settings_frame, text="Background IR %:").grid(row=4, column=0, sticky="w", padx=5, pady=2)
+        ttk.Label(self.settings_frame, text="Background IR %:").grid(row=5, column=0, sticky="w", padx=5, pady=2)
         self.background_ir_entry = ttk.Entry(self.settings_frame, textvariable=self.background_ir_var)
 
         # --- Total Time Label ---
         self.total_time_label = ttk.Label(self.settings_frame, textvariable=self.total_time_var,
-                                          font=('TkDefaultFont', 9, 'italic'), foreground="blue").grid(row=5, column=0, sticky="w", padx=5, pady=4)
+                                          font=('TkDefaultFont', 9, 'italic'), foreground="blue").grid(row=6, column=0, sticky="w", padx=5, pady=4)
         # button for setting IR live        
         self.update_IR_button = ttk.Button(self.settings_frame, text='set IR now', command=self._set_IR_intensity).grid(row=5, column=1, sticky="w", padx=10, pady=2)
         # Camera exposure in micorseconds
-        ttk.Label(self.settings_frame, text="camera exposure [µs]: ").grid(row=6, column=0, sticky="w", padx=5, pady=2)
+        ttk.Label(self.settings_frame, text="camera exposure [µs]: ").grid(row=7, column=0, sticky="w", padx=5, pady=2)
         self.exposure_us_entry = ttk.Entry(self.settings_frame, textvariable=self.exposure_us_var)
         # camera acquisition gamma value
-        ttk.Label(self.settings_frame, text="camera gamma: ").grid(row=7, column=0, sticky="w", padx=5, pady=2)
+        ttk.Label(self.settings_frame, text="camera gamma: ").grid(row=8, column=0, sticky="w", padx=5, pady=2)
         self.camera_gamma_entry = ttk.Entry(self.settings_frame, textvariable=self.camera_gamma_var)
 
         # --- Right Panel: Progress ---
@@ -120,7 +143,7 @@ class ExperimentApp:
         self.settings_frame.grid(row=0, column=0, padx=10, pady=10, sticky="nsew")
         for i, widget in enumerate([self.n_repeats_entry, self.intensities_entry,
                                     self.pulse_durations_entry, self.pause_durations_entry,
-                                    self.background_ir_entry ]):
+                                    self.reorder_method_combo, self.background_ir_entry ]):
             widget.grid(row=i, column=1, sticky="ew", padx=5, pady=2)
         self.exposure_us_entry.grid(row=i+2, column=1, sticky="ew", padx=5, pady=2)
         self.camera_gamma_entry.grid(row=i+3, column=1, sticky="ew", padx=5, pady=2)
@@ -168,7 +191,6 @@ class ExperimentApp:
                 raise ValueError('Intensities have wrong format! Use only numbers (w/wo decimal point) and commas')
             intensities = [float(x.strip()) for x in intensities_str.split(',') if x.strip()]
             if not intensities: 
-                # n_intensities = 1 # Treat empty as 1 (or 0) for calc
                 raise ValueError('Intensities can not be empty')
             else: 
                 n_intensities = len(intensities)
@@ -187,10 +209,7 @@ class ExperimentApp:
                 raise ValueError('Puase durations have wrong format! Use only numbers (w/wo decimal point) and commas')
             pulse_durations = [float(x.strip()) for x in pulse_durations.split(',') if x.strip()]
             if not pulse_durations: 
-                # n_intensities = 1 # Treat empty as 1 (or 0) for calc
                 raise ValueError('Pulse duration can not be empty')
-            # else: 
-            #     n_intensities = len(pulse_durations)
             if any([i < 0 for i in pulse_durations]): 
                 raise ValueError("Negative values not allowed")
             self.pulse_durations_entry.config(style="TEntry")
@@ -206,10 +225,7 @@ class ExperimentApp:
                 raise ValueError('Pauses have wrong format! Use only numbers (w/wo decimal point) and commas')
             pause_durations = [float(x.strip()) for x in pause_durations.split(',') if x.strip()]
             if not pause_durations: 
-                # n_intensities = 1 # Treat empty as 1 (or 0) for calc
                 raise ValueError('Pauses can not be empty')
-            # else: 
-            #     n_intensities = len(pulse_durations)
             if any([i < 0 for i in pause_durations]): 
                 raise ValueError("Negative values not allowed")
             self.pause_durations_entry.config(style="TEntry")
@@ -254,7 +270,14 @@ class ExperimentApp:
             self.camera_gamma_entry.config(style="Error.TEntry") 
             # all_valid = False # allow starting without this, so it takes the defalt value
             del self.cameraParams['gamma'] # when entry is missing, default is used in camera class
-            
+        
+        reorder_method = self.reorder_method_var.get()
+        if reorder_method.startswith('None'):
+            reorder_method = None
+        elif reorder_method.lower().startswith('invert'):
+            reorder_method = Inverter(len(intensities))
+        elif reorder_method.lower().startswith('shuffle'):
+            reorder_method = Shuffler(len(intensities))
 
         # If we get here, all inputs are valid
         self.start_button.config(state=tk.NORMAL)
@@ -262,6 +285,7 @@ class ExperimentApp:
         self.experiment_parameters.intensities = intensities
         self.experiment_parameters.pulseDuration = pulse_durations if len(pulse_durations)>1 else pulse_durations[0]
         self.experiment_parameters.pauseDuration = pause_durations if len(pause_durations)>1 else pause_durations[0]
+        self.experiment_parameters.orderingFunction = reorder_method
 
         # --- Perform Calculation ---
         # total_stimulations = n_repeats * n_intensities
@@ -328,6 +352,13 @@ class ExperimentApp:
             return None
         '''
 
+    def _browse_directory(self):
+        """Opens a dialog to choose a storage directory."""
+        directory = filedialog.askdirectory(title="Select Storage Location", 
+                                            initialdir='/media/linlab/dataDrive/quadrantArena/data')
+        if directory: # User selected a directory and didn't cancel
+            self.storage_location_var.set(directory)
+
     def _start_experiment(self):
         # params = self._parse_input()
         # if params is None:
@@ -361,7 +392,9 @@ class ExperimentApp:
         self.root.after(100, self._monitor_queue)
 
     def _run_experiment(self, params: StimulationParams):
-        recordings_dir = '/media/linlab/dataDrive/quadrantArena/data'
+        # recordings_dir = '/media/linlab/dataDrive/quadrantArena/data'
+        recordings_dir = self.storage_location_var.get() # This part remains the same
+
         change_camera_recordings_dir(recordings_dir)
         self.videoRecorder = VideoRecorder( **self.cameraParams )
         
