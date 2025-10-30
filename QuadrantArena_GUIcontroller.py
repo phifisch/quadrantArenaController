@@ -59,7 +59,7 @@ class ExperimentApp:
         self.exposure_us_var.trace_add("write", self._on_param_change) # Also validate this one
         self.camera_gamma_var.trace_add("write", self._on_param_change) # Also validate this one
 
-        self.storage_location_var = tk.StringVar(value="Not set")
+        self.storage_location_var = tk.StringVar(value="/media/linlab/dataDrive/quadrantArena/data")
 
         self._create_widgets()
         self._layout_widgets()
