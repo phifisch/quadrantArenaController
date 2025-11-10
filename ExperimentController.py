@@ -8,9 +8,41 @@ from ArenaCommander import ArenaCommander
 import threading
 import queue
 from random import shuffle
+import os
+
+__all__ = ['StimulationParams', 'Inverter', 'Shuffler', 'ExperimentController', 'setup_logging']
 
 
-__all__ = ['StimulationParams', 'Inverter', 'Shuffler', 'ExperimentController']
+def setup_logging(logfile_path: str) -> None:
+    """
+    Configures the root logger to send output to a new, unique file.
+    This function removes any existing FileHandlers to prevent logging to old files.
+    """
+    # get the root logger
+    logger = logging.getLogger()
+    logger.setLevel(logging.INFO)
+    # remove any existing FileHandlers to stop logging to old files
+    for handler in logger.handlers[:]: # Iterate over a copy of the list
+        if isinstance(handler, logging.FileHandler):
+            handler.close() # Close the file
+            logger.removeHandler(handler) # Remove the handler
+            
+    # Create and add the new FileHandler
+    file_handler = logging.FileHandler(logfile_path, mode='w') # 'w' = write (clobber)
+    # better be explicit about format to avoid later trouble
+    formatter = logging.Formatter('%(levelname)s:%(name)s:%(message)s') # not a nice format, but keep old default for consistency
+    file_handler.setFormatter(formatter)
+    logger.addHandler(file_handler)
+    
+    # OPTIONAL: Also add a console logger for debugging
+    # console_handler = logging.StreamHandler()
+    # console_handler.setLevel(logging.INFO) # Or logging.DEBUG
+    # console_handler.setFormatter(formatter)
+    # Only add console handler if one doesn't already exist
+    # if not any((isinstance(h, logging.StreamHandler) for h in logger.handlers)):
+    #     logger.addHandler(console_handler)
+
+
 
 # @dataclass(frozen=True)
 class StimulationParams(dict): #instead of dataclass

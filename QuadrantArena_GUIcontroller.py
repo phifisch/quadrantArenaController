@@ -401,7 +401,8 @@ class ExperimentApp:
         change_camera_recordings_dir(recordings_dir)
         self.videoRecorder = VideoRecorder( **self.cameraParams )
         
-        logging.basicConfig(filename=os.path.splitext(self.videoRecorder.out_filename)[0]+'.log', level=logging.INFO)
+        # logging.basicConfig(filename=os.path.splitext(self.videoRecorder.out_filename)[0]+'.log', level=logging.INFO)
+        setup_logging(os.path.splitext(self.videoRecorder.out_filename)[0]+'.log')
         
         self.envLogger = TempHumidLogger()
         self.envLogger.startLogging()
