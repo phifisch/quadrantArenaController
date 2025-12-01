@@ -14,6 +14,8 @@ from ExperimentController import *
 from TempHumidLogger import TempHumidLogger
 import os
 import queue # Import the queue module
+import traceback
+
 
 
 class ExperimentApp:
@@ -586,6 +588,9 @@ class ExperimentApp:
             self.progress_var.set("Progress: Aborted")
             messagebox.showinfo("Experiment", "Experiment aborted by user.")
 
+    def report_callback_exception(self, *args):
+        err = traceback.format_exception(*args)
+        messagebox.showerror('Exception',err)
 
 
 # Main part of the application
