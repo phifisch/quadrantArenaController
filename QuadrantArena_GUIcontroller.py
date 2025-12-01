@@ -411,7 +411,7 @@ class ExperimentApp:
         self.envLogger.startLogging()
 
         self.videoRecorder.start_recording()
-        self.videoRecorder.enable_logging()
+        # self.videoRecorder.enable_logging() # too many log entries are confusing and bloating, uncomment when needed
 
         # self.experCtrl = ExperimentController(self.experiment_parameters)
         self.experCtrl = ExperimentController(self.experiment_parameters, self.abort_flag, self.progress_queue )
