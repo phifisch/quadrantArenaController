@@ -392,11 +392,14 @@ class ExperimentApp:
         self.experiment_thread = threading.Thread(target=self._run_experiment, args=(params,), daemon=True)
         self.experiment_thread.start()
 
+        # store the current time for displaying elapsed time in GUI
+        self._start_time = datetime.now()
+
         self.root.after(100, self._monitor_queue)
 
     def _run_experiment(self, params: StimulationParams):
         # recordings_dir = '/media/linlab/dataDrive/quadrantArena/data'
-        recordings_dir = self.storage_location_var.get() # This part remains the same
+        recordings_dir = self.storage_location_var.get()
 
         change_camera_recordings_dir(recordings_dir)
         self.videoRecorder = VideoRecorder( **self.cameraParams )
@@ -467,8 +470,9 @@ class ExperimentApp:
                             self.root.after(0, messagebox.showerror, "Experiment Error", f"An error occurred during experiment")
                         self._experiment_finished()
                         return # Stop polling
-            currTime = datetime.now() - self._start_time
-            self.time_var.set("Time: "+ str(currTime[:-5]))
+                currTime = datetime.now() - self._start_time
+                self.time_var.set("Time: "+ str(currTime[:-5]))
+                time.sleep(0.25)
         except queue.Empty:
             # If the queue is empty, do nothing and check again later
             pass
