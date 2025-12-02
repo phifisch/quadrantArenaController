@@ -126,6 +126,7 @@ class ExperimentController():
             print("initiated with threading and queue")
         else:
             self._send_update = lambda *args: None # dummy function
+            self.abort_flag = threading.Event() # just make one that's never used
 
 
     def estimate_duration(self):
