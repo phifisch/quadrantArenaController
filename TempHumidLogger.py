@@ -10,9 +10,10 @@ import MCU_interface
 class TempHumidLogger():
     # make this behave as a singleton
     
-    def __init__(self, logging_interval: float = 5., address: str = '', messaging_queue: queue.Queue|None = None):
+    def __init__(self, logging_interval: float = 5., messaging_queue: queue.Queue|None = None, **MCU_kwargs):
+        """MCU_kwargs can be address and MCU_type"""
         self.interval = logging_interval
-        self.MCUlink = MCU_interface.get_MCU(address = address)
+        self.MCUlink = MCU_interface.get_MCU(**MCU_kwargs)
         self.logger = logging.getLogger()
         self.logger.setLevel(logging.INFO)
         self.isStopped = threading.Event()

@@ -15,12 +15,14 @@ def get_MCU(MCU_type: str = '', address: str = ''):
             raise NotImplementedError(f"currently valid options are {VALID_MCU_TYPES}")
         if MCU_type == 'XIAO_RP2040':
             return Seeduino_Xiao_RP2040_MCU(address)
-    else:
+    elif address:
         try:
             return Generic_MCU(address)
         except NotConnectedException:
             print('No success when trying Seeduino Xiao RP2040')
-            pass # try another one
+            # pass # try another one
+    else:
+        raise NotImplementedError(f"currently needs at least one of 'MCU_type' or address 'arguments': valid options for MCU_type are {VALID_MCU_TYPES}")
 
 
 
@@ -81,6 +83,7 @@ class Seeduino_Xiao_RP2040_MCU(Generic_MCU):
             self.serob = serial.Serial(address)
             self.serob.close()
             self.address = address
+        self._wait_interval = 0.002 # 2ms wait after opening the connection
 
     def _detect_Xiao_port(self) -> str :
         po = serial.tools.list_ports.comports()
@@ -108,6 +111,7 @@ class Arduino_MCU(Generic_MCU):
             raise NotConnectedException('incorrect or occupied port provided')
         self._initialized = True
         self.defined_sets = {}
+        self._wait_interval = 0.01 # 10ms wait after opening the connection
 
     def _guess_Arduino_port(self) -> str :
         po = serial.tools.list_ports.comports()

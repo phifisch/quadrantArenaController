@@ -409,7 +409,7 @@ class ExperimentApp:
         # logging.basicConfig(filename=os.path.splitext(self.videoRecorder.out_filename)[0]+'.log', level=logging.INFO)
         setup_logging(os.path.splitext(self.videoRecorder.out_filename)[0]+'.log')
         
-        self.envLogger = TempHumidLogger()
+        self.envLogger = TempHumidLogger(MCU_type='XIAO_RP2040')
         self.envLogger.startLogging()
 
         self.videoRecorder.start_recording()
@@ -436,45 +436,45 @@ class ExperimentApp:
         Check the queue for messages from the ExperimentController thread.
         This runs on the main GUI thread.
         """
+        currTime = datetime.now() - self._start_time
+        self.time_var.set("Time: "+ str(currTime).split('.')[0])
         try:
             # Get all messages currently in the queue
-            while True:
-                msg = self.progress_queue.get_nowait()
-                # if msg:
-                #     print(msg)
-                # Process the message
-                if msg['type'] == 'progress':
+            # while True:
+            msg = self.progress_queue.get_nowait()
+            # if msg:
+            #     print(msg)
+            # Process the message
+            if msg['type'] == 'progress':
+                self.progress_var.set(msg['value'])
+            elif msg['type'] == 'repeat':
+                self.repeat_no_var.set("Repeat no: " + msg['value'])
+            elif msg['type'] == 'intensity':
+                self.light_intensity_var.set(f"light intensity: {msg['value']}%")
+            elif msg['type'] == 'light':
+                self.lightStatus_var.set(msg['value'])
+            elif msg['type'] == 'pulse':
+                self.pulse_dur_var.set("pulse duration: " + msg['value']+ 's')
+            elif msg['type'] == 'pause':
+                self.pause_dur_var.set("pause duration: " + msg['value']+ 's')
+            elif msg['type'] == 'error': # not in use thus far
+                messagebox.showerror("Experiment Error", msg['value'])
+                self._experiment_finished(aborted=True)
+                return # Stop polling                
+            elif msg['type'] == 'status':
+                if msg['value'] == 'running':
                     self.progress_var.set(msg['value'])
-                elif msg['type'] == 'repeat':
-                    self.repeat_no_var.set("Repeat no: " + msg['value'])
-                elif msg['type'] == 'intensity':
-                    self.light_intensity_var.set(f"light intensity: {msg['value']}%")
-                elif msg['type'] == 'light':
-                    self.lightStatus_var.set(msg['value'])
-                elif msg['type'] == 'pulse':
-                    self.pulse_dur_var.set("pulse duration: " + msg['value']+ 's')
-                elif msg['type'] == 'pause':
-                    self.pause_dur_var.set("pause duration: " + msg['value']+ 's')
-                elif msg['type'] == 'error': # not in use thus far
-                    messagebox.showerror("Experiment Error", msg['value'])
-                    self._experiment_finished(aborted=True)
-                    return # Stop polling                
-                elif msg['type'] == 'status':
-                    if msg['value'] == 'running':
-                        self.progress_var.set(msg['value'])
-                    elif msg['value'] == 'finished':
-                        self.progress_var.set("Progress: " + msg['value'])
-                        self._experiment_finished()
-                        return # Stop polling
-                    elif msg['value'] == 'aborted':
-                        # aborted by user or because of error
-                        if not self.abort_flag.is_set():
-                            self.root.after(0, messagebox.showerror, "Experiment Error", f"An error occurred during experiment")
-                        self._experiment_finished()
-                        return # Stop polling
-                currTime = datetime.now() - self._start_time
-                self.time_var.set("Time: "+ str(currTime[:-5]))
-                time.sleep(0.25)
+                elif msg['value'] == 'finished':
+                    self.progress_var.set("Progress: " + msg['value'])
+                    self._experiment_finished()
+                    return # Stop polling
+                elif msg['value'] == 'aborted':
+                    # aborted by user or because of error
+                    if not self.abort_flag.is_set():
+                        self.root.after(0, messagebox.showerror, "Experiment Error", f"An error occurred during experiment")
+                    self._experiment_finished()
+                    return # Stop polling
+            # time.sleep(0.25)
         except queue.Empty:
             # If the queue is empty, do nothing and check again later
             pass
