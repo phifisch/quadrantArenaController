@@ -39,13 +39,22 @@ class Generic_MCU:
         except serial.serialutil.SerialException:
             raise NotConnectedException('Invalid address')
         self._wait_interval = 0.002 # 2ms wait after opening the connection
+        self.serob.timeout = 1.
+        # self.timeout_interal = 1.
+
+    def update_timeout_interval(self, timeout:float):
+        self.serob.timeout = timeout
+    
+    def get_timeout_interval(self) -> float :
+        return self.serob.timeout
 
     def send_only(self, command_bytes) -> None:
         with self:
             self.serob.write(command_bytes)
 
     def read_only(self) -> bytes:
-        return self.serob.readline()
+        with self:
+            return self.serob.readline()
     
     def ask_for(self, out_bytes: bytes) -> bytes :
         with self:
