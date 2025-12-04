@@ -15,6 +15,8 @@ from TempHumidLogger import TempHumidLogger
 import os
 import queue # Import the queue module
 import traceback
+from PIL import Image, ImageTk
+
 
 
 
@@ -31,6 +33,11 @@ class ExperimentApp:
         file_menu.add_command(label="Set Storage Location...", command=self._browse_directory)
         file_menu.add_separator()
         file_menu.add_command(label="Exit", command=self.root.quit)
+
+        extra_menu = tk.Menu(self.menubar, tearoff=0)
+        self.menubar.add_cascade(label="Extras", menu=extra_menu)
+        extra_menu.add_command(label="Watch camera feed", command=self._begin_camera_feed)
+        # extra_menu.add_separator()
         # --- End of Menu Bar ---
 
         self.experiment_thread = None
@@ -65,7 +72,7 @@ class ExperimentApp:
 
         self.storage_location_var = tk.StringVar(value="/media/linlab/dataDrive/quadrantArena/data")
 
-        self._create_widgets()
+        self._create_main_widgets()
         self._layout_widgets()
 
         self.experiment_parameters = StimulationParams() # initiate empty
@@ -74,7 +81,7 @@ class ExperimentApp:
         # Run the validation/calculation once at startup
         self._on_param_change()
 
-    def _create_widgets(self):
+    def _create_main_widgets(self):
         # --- Left Panel: Settings ---
         self.settings_frame = ttk.LabelFrame(self.root, text="Experiment Settings")
 
@@ -364,6 +371,23 @@ class ExperimentApp:
         if directory: # User selected a directory and didn't cancel
             self.storage_location_var.set(directory)
 
+    def _begin_camera_feed(self):
+        self._enable_camera_stream = True
+        self._camera_buffer = queue.Queue(maxsize=5)
+        self._camera_feed_window = tk.Toplevel(self.root)
+        self._camera_feed_window.title = 'Live camera feed'
+        self._camera_feed_window.geometry('1440x1080')
+        self._camera_feed = tk.Canvas(self._camera_feed_window)
+        emptyImg = ImageTk.PhotoImage(image=np.zeros((1440,1080)))
+        self._camera_img = self._camera_feed.create_image(0,0, image=emptyImg)
+
+
+    def _update_camera_feed(self):
+        while self._enable_camera_stream:
+            new_image = Image.from_array(self._camera_buffer.get(block=True))
+            self._camera_feed.itemconfig(self._camera_img, image=ImageTk.PhotoImage(new_image))
+        self._camera_feed.create_text(160, 120, text="Experiment Ended", fill="red", font=("Arial", 16))
+
     def _start_experiment(self):
         # params = self._parse_input()
         # if params is None:
@@ -405,6 +429,11 @@ class ExperimentApp:
 
         change_camera_recordings_dir(recordings_dir)
         self.videoRecorder = VideoRecorder( **self.cameraParams )
+        if self._enable_camera_stream:
+            self.videoRecorder.enable_relaying_frames(self._camera_buffer, 4)
+            self._begin_camera_feed()
+            self.camera_feed_thread = threading.Thread(target=self._update_camera_feed, daemon=True) # daemon or not?
+
         
         # logging.basicConfig(filename=os.path.splitext(self.videoRecorder.out_filename)[0]+'.log', level=logging.INFO)
         setup_logging(os.path.splitext(self.videoRecorder.out_filename)[0]+'.log')
@@ -418,6 +447,7 @@ class ExperimentApp:
         # self.experCtrl = ExperimentController(self.experiment_parameters)
         self.experCtrl = ExperimentController(self.experiment_parameters, self.abort_flag, self.progress_queue )
         self.experCtrl.run()
+
 
     def _set_IR_intensity(self):
         IRvalue = float( self.background_ir_var.get() )
@@ -559,6 +589,7 @@ class ExperimentApp:
         if messagebox.askyesno("Abort Experiment", "Are you sure you want to abort the experiment?"):
             self.abort_flag.set()
         
+
     # The _experiment_finished will be called by the thread when it naturally exits.
     # We can disable buttons immediately if desired, but waiting for the thread to
     # properly clean up is generally safer.
@@ -581,12 +612,15 @@ class ExperimentApp:
             pass
         self.start_button.config(state=tk.NORMAL)
         self.abort_button.config(state=tk.DISABLED)
+        self._enable_camera_stream = False
+
         if not self.abort_flag.is_set(): # If not aborted, it finished normally
             self.progress_var.set("Progress: Complete")
             messagebox.showinfo("Experiment", "Experiment finished successfully!")
         else:
             self.progress_var.set("Progress: Aborted")
             messagebox.showinfo("Experiment", "Experiment aborted by user.")
+
 
     def report_callback_exception(self, *args):
         err = traceback.format_exception(*args)
