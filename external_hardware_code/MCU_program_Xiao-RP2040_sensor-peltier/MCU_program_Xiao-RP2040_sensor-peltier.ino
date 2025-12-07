@@ -4,15 +4,23 @@ Controls the temperature/humpidity sensor attached to the quadrant arena (4-way 
 
 */
 
-#define TEMPERATURE_SENSOR_TYPE   AHT21
+#define AHT21_TEMPERATURE_SENSOR
+#define SHT41_TEMPERATURE_SENSOR  
 
 
 #include <Wire.h>
 #include <Arduino.h>
 
-#ifdef TEMPERATURE_SENSOR_TYPE
+#ifdef AHT21_TEMPERATURE_SENSOR
   #include <Adafruit_AHTX0.h>
+  Adafruit_AHTX0 tempHumSensor;
 #endif
+
+#ifdef SHT41_TEMPERATURE_SENSOR
+  #include <Adafruit_SHT4x.h>
+  Adafruit_SHT4x tempHumSensor;
+#endif
+
 
 // no imports needed for controlling Peltier with MikroE H-bridge 8 (direct digital out to board)
 #define PELTIER_ENABLE_PIN  D0
@@ -25,7 +33,6 @@ float thermostat_margin = 0.5;
 float tempC; //To store the temperature in C
 float humidity; //To store the humidity
 
-Adafruit_AHTX0 aht;
 
 String cmdString = "";      // a String to hold incoming data
 bool cmdComplete = false;  // whether the string is complete
@@ -35,7 +42,7 @@ void setup() {
   Serial.begin(9600);
   // AHT20 start
   Serial.println("Adafruit AHT10/AHT20 demo!");
-  if (! aht.begin()) {
+  if (! tempHumSensor.begin()) {
     Serial.println("Could not find AHT? Check wiring");
     // while (1) delay(10);
   }
@@ -58,8 +65,8 @@ void loop() {
       cmdString = "";
       cmdComplete = false;
 
-      sensors_event_t humidity1, temp; //Tim had to change to humidity1
-      aht.getEvent(&humidity1, &temp);// populate temp and humidity objects with fresh data
+      sensors_event_t humidity1, temp;
+      tempHumSensor.getEvent(&humidity1, &temp);// populate temp and humidity objects with fresh data
       tempC = (temp.temperature);
       humidity = (humidity1.relative_humidity);
 
@@ -175,7 +182,7 @@ bool stop_thermostat(){
 bool thermostat_timer_callback(struct repeating_timer *thermo) {
   static sensors_event_t current_humidity, current_temp;
     //Tim had to change to humidity1
-  aht.getEvent(&current_humidity, &current_temp);// populate temp and humidity objects with fresh data
+  tempHumSensor.getEvent(&current_humidity, &current_temp);// populate temp and humidity objects with fresh data
   tempC = (current_temp.temperature);
   if(tempC < (thermostat_temperature - thermostat_margin)){
     heat_up();
