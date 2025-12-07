@@ -1,11 +1,23 @@
+/*
+Software designed to run on the Seeduino Xiao RP2040
+Controls the temperature/humpidity sensor attached to the quadrant arena (4-way RGB olfactometer).
+
+*/
+
+#define TEMPERATURE_SENSOR_TYPE   AHT21
+
+
 #include <Wire.h>
-#include <Adafruit_AHTX0.h>
 #include <Arduino.h>
 
+#ifdef TEMPERATURE_SENSOR_TYPE
+  #include <Adafruit_AHTX0.h>
+#endif
+
 // no imports needed for controlling Peltier with MikroE H-bridge 8 (direct digital out to board)
-#define PELTIER_ENABLE_PIN  6
-#define PELTIER_FWD_REV_PIN 5
-#define PELTIER_PWM_PIN   3
+#define PELTIER_ENABLE_PIN  D0
+#define PELTIER_FWD_REV_PIN D1
+#define PELTIER_PWM_PIN   D2
 struct repeating_timer thermoTimer; // a struct to hold the timer data for the thermostat
 float thermostat_temperature = -273.;
 float thermostat_margin = 0.5;
@@ -28,10 +40,16 @@ void setup() {
     // while (1) delay(10);
   }
   Serial.println("AHT10 or AHT20 found");
+
+  pinMode(PELTIER_ENABLE_PIN, OUTPUT);
+  pinMode(PELTIER_FWD_REV_PIN, OUTPUT);
+  pinMode(PELTIER_PWM_PIN, OUTPUT);
+
 }
 
+
 void loop() {
-  // put your main code here, to run repeatedly:
+
   if(cmdComplete)
   {
     if(strncmp(cmdString.c_str(), "getTH", 5)==0) // strcmp returns 0 when equal (can also be >0 or <0)
@@ -58,12 +76,14 @@ void loop() {
       // clear the string:
       cmdString = "";
       cmdComplete = false;
+      // Serial.println("cooling down");
       cool_down();
     }
     
     else if(strncmp(cmdString.c_str(), "goHot", 5) ==0 ) {
       cmdString = "";
       cmdComplete = false;
+      // Serial.println("heating up");
       heat_up();
     }
     
@@ -122,14 +142,14 @@ void serialEvent() {
 
 void cool_down() {
   digitalWrite(PELTIER_ENABLE_PIN, HIGH);
-  digitalWrite(PELTIER_FWD_REV_PIN, LOW);
-  // analogWrite(PWM_PIN, 255);
-  digitalWrite(PELTIER_PWM_PIN, HIGH);
+  digitalWrite(PELTIER_FWD_REV_PIN, HIGH);
+  analogWrite(PELTIER_PWM_PIN, 255);
+  // digitalWrite(PELTIER_PWM_PIN, HIGH);
 }
 
 void heat_up() {
   digitalWrite(PELTIER_ENABLE_PIN, HIGH);
-  digitalWrite(PELTIER_FWD_REV_PIN, HIGH);
+  digitalWrite(PELTIER_FWD_REV_PIN, LOW);
   // analogWrite(PWM_PIN, 255);
   digitalWrite(PELTIER_PWM_PIN, HIGH);
 }
