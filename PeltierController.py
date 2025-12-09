@@ -105,6 +105,8 @@ class Temperature_Sensor:
         self.MCUobj = MCU_interface.get_MCU(**MCU_kwargs)
         if sensorInterface == 'aht21':
             self._convert = self._convert_readout_to_tuple_aht21
+        else:
+            self._convert = lambda readout: readout.decode()
         return
     
     def _convert_readout_to_tuple_aht21(self, readout) -> tuple[float, float] :
