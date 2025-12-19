@@ -174,50 +174,73 @@ class VideoRecorder:
         global recordings_dir # explicit scope for ease of reading
         return recordings_dir
 
+    def enable_relaying_frames(self, relay_buffer: Queue, reductionFactor: int) -> None :
+        self.relay_frames = True
+        self.relay_buffer = relay_buffer
+        self.relaying_reductionFactor = reductionFactor
+        return
+
+    def disable_relaying_frames(self) -> None :
+        self.relay_frames = False
+        self.relay_buffer = None
+        return
+
     def fetch_frames(self):
         # while self.isRunning:
         fetch_frame = self.cam.fetch_frame
+        # print("fetch_frames")
         while True:
             if self.isStopped.is_set():     break
-            ret, frame = fetch_frame()
+            ret, frame = self.cam.fetch_frame()
             self.buffer.put((datetime.now(), frame))
         print("in fetch, joining writer thread")
         self.writerThread.join()
         print("in fetch, writer thread joined")
         return
-    
+
     def record_video(self):
-        font = cv2.FONT_HERSHEY_PLAIN 
+        font = cv2.FONT_HERSHEY_PLAIN
         writer = self.writer # reassign for slight performance gain
         buffer = self.buffer # reassign for slight performance gain
         # while self.isRunning:
         imgSize = self.get_camera_settings()
         fontsize = int( imgSize['height']/720 *10) /10.
+        counter = 0
         while True:
             if self.isStopped.is_set():     break
             stamp, frame = buffer.get()
             # add the time stamp into the frame
-            cv2.putText(frame, str(stamp)[11:], (20, 40), 
-                font, fontsize, (255, 255, 255), 1, cv2.LINE_AA) 
+            cv2.putText(frame, str(stamp)[11:], (20, 40),
+                font, fontsize, (255, 255, 255), 1, cv2.LINE_AA)
             writer.write(frame)
             buffer.task_done()
             if self._logging_enabled:
                 self.logger.info(f"timestamp\t{stamp.strftime('%H:%M:%S.%f')}")
+            if self.relay_frames:
+                # print('relaying frame')
+                if counter % self.relaying_reductionFactor == 0:
+                    self.relay_buffer.put_nowait(frame)
+                counter += 1
         # finish writing buffer after stopping
         print("emptying buffer at stopping")
         print(f'buffer lenght {buffer.qsize()}')
         while not buffer.empty(): # works only assuming no other thread can empty queue
             stamp, frame = buffer.get(block=False) # to be safe, would raise Empty (and at least exit)
             # add the time stamp into the frame
-            cv2.putText(frame, str(stamp)[11:], (20, 40), 
-                font, 1, (255, 255, 255), 1, cv2.LINE_AA) 
+            cv2.putText(frame, str(stamp)[11:], (20, 40),
+                font, 1, (255, 255, 255), 1, cv2.LINE_AA)
             writer.write(frame)
             print('frame written, remaining',buffer.qsize())
             buffer.task_done()
         return
-    
+
     def start_recording(self):
         self.cam.startCam()
+        if self.streamThread: # tie up loose ends
+            if not self.isStopped.is_set():
+                self.isStopped.set()
+            self.streamThread.join()
+            self.writerThread.join()
         self.streamThread = threading.Thread(target=self.fetch_frames)
         self.writerThread = threading.Thread(target=self.record_video)
         # self.isRunning = True
@@ -225,21 +248,26 @@ class VideoRecorder:
         self.streamThread.start()
         self.writerThread.start()
         return
-    
+
     def stop_recording(self):
         # self.isRunning = False
         if self.isStopped.is_set():
             return
         self.isStopped.set()
         print("in Stop, joining threads")
-        self.streamThread.join()
+        # if self.streamThread: 
+        if self.streamThread and self.streamThread.is_alive(): # could have somehow stopped before it got started (e.g. Camera errors)
+            self.streamThread.join()
         print("in stop, stream thread joined")
-        self.writerThread.join()
+        if self.writerThread and self.writerThread.is_alive(): # if somehow stopped before it got started
+            self.writerThread.join()
         print("in stop, writer thread joined")
         self._cleanup()
         return
 
     def _cleanup(self):
+        self.streamThread = None
+        self.writerThread = None
         self.cam.release()
         self.writer.release()
         return

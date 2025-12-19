@@ -43,6 +43,7 @@ class ExperimentApp:
         self.abort_flag = threading.Event() # Used to signal the experiment thread to stop
         self.progress_queue = None # Will be created in _start_experiment
         self._experiment_running = False
+        self._error_happened = False # not important, but makes user dialogs more precise
 
         # --- Style for Validation ---
         # Configure a new style "Error.TEntry" that has a light red background
@@ -196,6 +197,8 @@ class ExperimentApp:
             self.n_repeats_entry.config(style="Error.TEntry") # Apply error style
             all_valid = False
             n_repeats = 0
+        except Exception as e:
+            self.catch_report_all_exceptions(e)
 
         # --- Validate Intensities ---
         try:
@@ -230,6 +233,8 @@ class ExperimentApp:
             self.pulse_durations_entry.config(style="Error.TEntry")
             all_valid = False
             pulse_dur = 0.0
+        except Exception as e:
+            self.catch_report_all_exceptions(e)
 
         # --- Validate Pause durations ---
         try:
@@ -246,6 +251,8 @@ class ExperimentApp:
             self.pause_durations_entry.config(style="Error.TEntry")
             all_valid = False
             pause_dur = 0.0
+        except Exception as e:
+            self.catch_report_all_exceptions(e)
 
         # --- Validate Background IR % ---
         try:
@@ -255,6 +262,8 @@ class ExperimentApp:
         except (ValueError, TypeError):
             self.background_ir_entry.config(style="Error.TEntry")
             all_valid = False
+        except Exception as e:
+            self.catch_report_all_exceptions(e)
 
         # --- Update Time Label and Start Button State ---
         if not all_valid:
@@ -272,6 +281,8 @@ class ExperimentApp:
             self.exposure_us_entry.config(style="Error.TEntry")
             # all_valid = False  # allow starting without this, so it takes the defalt value
             del self.cameraParams['exposure'] # when entry is missing, default is used in camera class
+        except Exception as e:
+            self.catch_report_all_exceptions(e)
         
         #vallidate camera gamma value
         try:
@@ -283,6 +294,8 @@ class ExperimentApp:
             self.camera_gamma_entry.config(style="Error.TEntry") 
             # all_valid = False # allow starting without this, so it takes the defalt value
             del self.cameraParams['gamma'] # when entry is missing, default is used in camera class
+        except Exception as e:
+            self.catch_report_all_exceptions(e)
         
         reorder_method = self.reorder_method_var.get()
         if reorder_method.startswith('None'):
@@ -430,26 +443,33 @@ class ExperimentApp:
         recordings_dir = self.storage_location_var.get()
         self._experiment_running = True
 
-        change_camera_recordings_dir(recordings_dir)
-        self.videoRecorder = VideoRecorder( **self.cameraParams )
-        if self._enable_camera_stream:
-            self.videoRecorder.enable_relaying_frames(self._camera_buffer, 4)
-            self._begin_camera_feed()
-            self.camera_feed_thread = threading.Thread(target=self._update_camera_feed, daemon=True) # daemon or not?
+        try:
+            change_camera_recordings_dir(recordings_dir)
+            self.videoRecorder = VideoRecorder( **self.cameraParams )
+            if self._enable_camera_stream:
+                self.videoRecorder.enable_relaying_frames(self._camera_buffer, 4)
+                # self._begin_camera_feed()
+                # self.camera_feed_thread = threading.Thread(target=self._update_camera_feed, daemon=True) # daemon or not?
+                # self.camera_feed_thread.start()
+                self.root.after(20,self._update_camera_feed)
+            
+            # logging.basicConfig(filename=os.path.splitext(self.videoRecorder.out_filename)[0]+'.log', level=logging.INFO)
+            setup_logging(os.path.splitext(self.videoRecorder.out_filename)[0]+'.log')
+            
+            self.envLogger = TempHumidLogger(MCU_type='XIAO_RP2040')
+            self.envLogger.startLogging()
 
+            self.videoRecorder.start_recording()
+            # self.videoRecorder.enable_logging() # too many log entries are confusing and bloating, uncomment when needed
+
+            # self.experCtrl = ExperimentController(self.experiment_parameters)
+            self.root.after(200, self._monitor_queue)
+            self.experCtrl = ExperimentController(self.experiment_parameters, self.abort_flag, self.progress_queue )
+            self.experCtrl.run()
         
-        # logging.basicConfig(filename=os.path.splitext(self.videoRecorder.out_filename)[0]+'.log', level=logging.INFO)
-        setup_logging(os.path.splitext(self.videoRecorder.out_filename)[0]+'.log')
-        
-        self.envLogger = TempHumidLogger(MCU_type='XIAO_RP2040')
-        self.envLogger.startLogging()
-
-        self.videoRecorder.start_recording()
-        # self.videoRecorder.enable_logging() # too many log entries are confusing and bloating, uncomment when needed
-
-        # self.experCtrl = ExperimentController(self.experiment_parameters)
-        self.experCtrl = ExperimentController(self.experiment_parameters, self.abort_flag, self.progress_queue )
-        self.experCtrl.run()
+        except Exception as e: # catch all, just for reporting and cleanup
+            self._experiment_running = False
+            self.catch_report_all_exceptions(e)
 
 
     def _set_IR_intensity(self):
@@ -503,7 +523,7 @@ class ExperimentApp:
                     return # Stop polling
                 elif msg['value'] == 'aborted':
                     # aborted by user or because of error
-                    if not self.abort_flag.is_set():
+                    if self._error_happened or (not self.abort_flag.is_set()):
                         self.root.after(0, messagebox.showerror, "Experiment Error", f"An error occurred during experiment")
                     self._experiment_finished()
                     return # Stop polling
@@ -511,9 +531,13 @@ class ExperimentApp:
         except queue.Empty:
             # If the queue is empty, do nothing and check again later
             pass
+        except Exception as e: # report everything else
+            self.catch_report_all_exceptions(e)
         # Reschedule this function to run again
         finally:
-            self.root.after(100, self._monitor_queue)
+            # if not self._experiment_running: # ? wrong logic?
+            if self._experiment_running:
+                self.root.after(100, self._monitor_queue)
 
 
     def _run_experiment_simulated(self, params: StimulationParams):
@@ -523,6 +547,8 @@ class ExperimentApp:
         stim_count = 0
         prev_stim_intensity = "N/A"
         self._experiment_running = True
+        # catch all Exceptions that might occur while running experiment.
+        # This is a catch-all, because a lot of external code can go wrong, especially the camera
         try:
             for repeat_idx in range(params.nRepeats):
                 if self.abort_flag.is_set():
@@ -600,34 +626,63 @@ class ExperimentApp:
         """Called when the experiment thread has completed or been aborted."""
         print("experiment has finished")
         # guard against case when user has never started experiment
-        try:
-            self.videoRecorder
+        self._enable_camera_stream = False
+        self._experiment_running = False
+        if hasattr(self, 'videoRecorder'):
             time.sleep(2)
             self.videoRecorder.stop_recording()
             self.envLogger.stopLogging()
             # clean up the file permissions (because camera needs sudo)
-            os.chown(self.videoRecorder.out_filename, 1000, 1000)
-            try:
-                os.chown(os.path.splitext(self.videoRecorder.out_filename)[0]+'.log', 1000, 1000)
-            except FileNotFoundError: # problem with logging when doing more than one experiment in a row for now
-                pass
-        except AttributeError:
-            pass
+            # -> not needed anymore after adjusting user group settings
+            # os.chown(self.videoRecorder.out_filename, 1000, 1000)
+            # try:
+            #     os.chown(os.path.splitext(self.videoRecorder.out_filename)[0]+'.log', 1000, 1000)
+            # except FileNotFoundError: # problem with logging when doing more than one experiment in a row for now
+            #     pass
         self.start_button.config(state=tk.NORMAL)
         self.abort_button.config(state=tk.DISABLED)
-        self._enable_camera_stream = False
-
+        # self.progress_queue = None # 
+        
         if not self.abort_flag.is_set(): # If not aborted, it finished normally
             self.progress_var.set("Progress: Complete")
             messagebox.showinfo("Experiment", "Experiment finished successfully!")
+        elif self._error_happened:
+            self.progress_var.set("Progress: Error")
+            print("Stopped because of error!")
         else:
             self.progress_var.set("Progress: Aborted")
             messagebox.showinfo("Experiment", "Experiment aborted by user.")
 
 
-    def report_callback_exception(self, *args):
+    def catch_report_all_exceptions(self, *args):
+        self.abort_flag.set()
+        self._error_happened = True
+        self._experiment_finished()
         err = traceback.format_exception(*args)
-        messagebox.showerror('Exception',err)
+        self.custom_error_messagebox(*args)
+        # messagebox.showerror('Exception',err) # too small for complex error tracebacks
+
+    def custom_error_messagebox(self, err, windowsize='800x600'):
+        win = tk.Toplevel()
+        win.title('ERROR')
+        win.geometry(windowsize)        
+        try: # verify 'err' is the actual exception object
+            err_list= traceback.format_exception(err)
+            err_text = "\n".join(err_list)
+        except AttributeError:
+            # Fallback if err doesn't have traceback info (e.g. it's just a string)
+            err_text = str(err)
+
+        # use a Text widget for large content (Message is often too rigid)
+        # Text widget allows scrollbars
+        # err_mess = tk.Message(win, text=err_text)
+        err_mess = tk.Text(win, wrap="word", padx=10, pady=10)
+        err_mess.insert("1.0", err_text)
+        err_mess.config(state="disabled") # makes it read-only
+        err_mess.pack(fill="both", expand=True)
+        button = tk.Button(win, text="Dismiss", command=win.destroy)
+        button.pack()
+
 
 
 # Main part of the application
