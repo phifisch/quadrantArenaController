@@ -19,7 +19,6 @@ from PIL import Image, ImageTk
 
 
 
-
 class ExperimentApp:
     def __init__(self, root):
         self.root = root
@@ -43,6 +42,7 @@ class ExperimentApp:
         self.experiment_thread = None
         self.abort_flag = threading.Event() # Used to signal the experiment thread to stop
         self.progress_queue = None # Will be created in _start_experiment
+        self._experiment_running = False
 
         # --- Style for Validation ---
         # Configure a new style "Error.TEntry" that has a light red background
@@ -149,6 +149,7 @@ class ExperimentApp:
         # --- Control Buttons ---
         self.start_button = ttk.Button(self.root, text="Start", command=self._start_experiment)
         self.abort_button = ttk.Button(self.root, text="Abort", command=self._abort_experiment, state=tk.DISABLED)
+
 
     def _layout_widgets(self):
         self.settings_frame.grid(row=0, column=0, padx=10, pady=10, sticky="nsew")
@@ -423,9 +424,11 @@ class ExperimentApp:
 
         self.root.after(100, self._monitor_queue)
 
+
     def _run_experiment(self, params: StimulationParams):
         # recordings_dir = '/media/linlab/dataDrive/quadrantArena/data'
         recordings_dir = self.storage_location_var.get()
+        self._experiment_running = True
 
         change_camera_recordings_dir(recordings_dir)
         self.videoRecorder = VideoRecorder( **self.cameraParams )
@@ -519,7 +522,7 @@ class ExperimentApp:
         total_stimulations = params.nRepeats * len(params.intensities)
         stim_count = 0
         prev_stim_intensity = "N/A"
-
+        self._experiment_running = True
         try:
             for repeat_idx in range(params.nRepeats):
                 if self.abort_flag.is_set():

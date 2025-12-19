@@ -64,12 +64,12 @@ def start_recording(cap: cv2.VideoCapture):
 
 def stream_video(cap: cv2.VideoCapture, out: cv2.VideoWriter ):
     try:
-        font = cv2.FONT_HERSHEY_PLAIN 
+        font = cv2.FONT_HERSHEY_PLAIN
         while True:
             ret, frame = cap.read()
             # add a time stamp into the frame
-            cv2.putText(frame, str(datetime.now())[11:], (20, 40), 
-                font, 1, (255, 255, 255), 1, cv2.LINE_AA) 
+            cv2.putText(frame, str(datetime.now())[11:], (20, 40),
+                font, 1, (255, 255, 255), 1, cv2.LINE_AA)
             out.write(frame)
             cv2.imshow("Webcam - Press 'q' key to quit.", frame)
             if cv2.waitKey(1) & 0xFF == ord('q'):
@@ -91,7 +91,6 @@ def _get_output_filename():
 
 
 
-
 class VideoRecorder:
 
     def __init__(self, **kwargs):
@@ -104,7 +103,11 @@ class VideoRecorder:
             case 'mp4':
                 self.fourcc = 'mp4v'
         self.writer = None
-        
+
+        self.streamThread = None
+        self.writerThread = None
+        self.relay_frames = False
+
         self.out_filename = _get_output_filename() + '.' + self.videoformat
         self._create_updated_writer()
         self._logging_enabled = False
@@ -136,9 +139,9 @@ class VideoRecorder:
         # keep the same old name or we create a disjoint from the log file name
         self.writer = cv2.VideoWriter(
             self.out_filename,
-            cv2.VideoWriter_fourcc(*self.fourcc), 
-            int(cameraSettings['fps']/5)*5, (int(cameraSettings['width']), # - 2*self.trimXsymmetric, 
-            int(cameraSettings['height'])), 
+            cv2.VideoWriter_fourcc(*self.fourcc),
+            int(cameraSettings['fps']/5)*5, (int(cameraSettings['width']), # - 2*self.trimXsymmetric,
+            int(cameraSettings['height'])),
             0 ) #0 for grayscale video
 
     def get_camera_settings(self):
@@ -161,7 +164,7 @@ class VideoRecorder:
         self.logger.setLevel(logging.INFO)
         return
     def disable_logging(self):
-        self._logging_enabled = False    
+        self._logging_enabled = False
 
     def set_recordings_dir(self, newdir):
         global recordings_dir
@@ -250,23 +253,25 @@ class VideoRecorder_FLIR():
     #     print('Creating the object')
     #     # cls._instance = super(VideoRecorder_FLIR, cls).__new__(cls)
     #     # Put any initialization here.
-        
+
     #     cls._instance.append
     #     return cls._instance[-1]
-    
+
     def __init__(self, **kwargs):
         self.camSystem = PySpin.System.GetInstance() # returns a singleton instance
         # Get current library version
         version = self.camSystem.GetLibraryVersion()
-        print('Library version: %d.%d.%d.%d' % (version.major, version.minor, version.type, version.build))        
+        print('Library version: %d.%d.%d.%d' % (version.major, version.minor, version.type, version.build))
         # Retrieve list of cameras from the system
         cam_list = self.camSystem.GetCameras()
         num_cameras = cam_list.GetSize()
-        if num_cameras != 1:
+        if num_cameras == 0:
+            raise Exception("No camera found by Spinnaker!")
+        if num_cameras > 1:
             # Clear camera list before releasing system
             cam_list.Clear()
             raise NotImplementedError(f"So far, this code can only deal with asingle connected camera, but {num_cameras} were detected")
-        
+
         self.cam = cam_list[0]
         cam_list.Clear()
 
@@ -280,7 +285,6 @@ class VideoRecorder_FLIR():
 
         self.exposure_us = kwargs.get('exposure', 1450.)
         self.gamma = kwargs.get('gamma', 1.)
-
         return
 
 
@@ -325,6 +329,7 @@ class VideoRecorder_FLIR():
         # Make sure gamma is enabled and set value
         self.cam.GammaEnable.SetValue(True)
         self.cam.Gamma.SetValue(self.gamma)
+
 
     def startCam(self):
         if not self.cam.IsInitialized():
@@ -419,7 +424,7 @@ class VideoRecorder_openCV():
         w = self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, w)
         h = self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, h)
         return (w and h)
-    
+
     def set_ROI(self, ROI_x: Tuple[int,int], ROIexposure_y: Tuple[int,int]):
         raise NotImplementedError("didn't get round to this")
 
@@ -428,7 +433,7 @@ class VideoRecorder_openCV():
         if self.ROI_x:
             frame = frame[:, self.ROI_x[0]:self.ROI_x[1]]
         return cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-    
+
     def startCam(self):
         if not self.cap.isOpened():
             raise IOError("camera is not open. Create new camera instance to re-init")
