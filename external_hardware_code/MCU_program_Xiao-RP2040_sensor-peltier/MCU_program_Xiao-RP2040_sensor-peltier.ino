@@ -4,7 +4,7 @@ Controls the temperature/humpidity sensor attached to the quadrant arena (4-way 
 
 */
 
-#define AHT21_TEMPERATURE_SENSOR    false
+#define AHT21_TEMPERATURE_SENSOR    true
 #define SHT41_TEMPERATURE_SENSOR    true
 
 
@@ -36,17 +36,23 @@ Controls the temperature/humpidity sensor attached to the quadrant arena (4-way 
     public:
     // Adafruit_AHTX0 sensor_AHT21;
     // Adafruit_SHT4x sensor_SHT41;
-    
+
       // Initialize both sensors
       bool begin() {
+        // explicitly start i2c bus
+        Wire.begin();
+
         // Try to start AHT
-        aht_found = sensor_AHT21.begin();
-        if (aht_found) 
+        aht_found = sensor_AHT21.begin(&Wire);
+        if (aht_found) {
+          Serial.println("AHT21 found.");
           default_sensor_id = SENSOR_AHT21;
+          }
         else
           Serial.println("Warning: AHT21 not found.");
+        
         // Try to start SHT
-        sht_found = sensor_SHT41.begin();
+        sht_found = sensor_SHT41.begin(&Wire);
         if (sht_found) {
           Serial.println("SHT41 found.");
           // If AHT was missing, make SHT the default automatically
@@ -201,13 +207,13 @@ void loop() {
         Serial.print(tempC);
         Serial.print("\tHumidity [%] = ");
         Serial.print(humidity);
-        Serial.print("Sensor = : ");
+        Serial.print("\tSensor = ");
         switch(requested_index){
           case SENSOR_AHT21:
             Serial.print("AHT");
             break;
           case SENSOR_SHT41:
-            Serial.print("AHT");
+            Serial.print("SHT");
             break;
           default:
             Serial.print(requested_index);
@@ -263,6 +269,7 @@ void loop() {
       cmdComplete = false;
     }
     else {
+      Serial.println("Unknown command");
       cmdString = "";
       cmdComplete = false;
     }
