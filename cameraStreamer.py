@@ -7,7 +7,7 @@ from typing import Tuple
 import os
 
 import threading
-from queue import Queue # thread-safe data structure for frame buffer 
+from queue import Queue # thread-safe data structure for frame buffer
 import signal # for exiting threads cleanly after keyboard interrupts
 import logging
 import time
@@ -27,7 +27,6 @@ def get__camera_recordings_dir(newpath):
 
 
 def _INTERRUPT(signum, frame): # a module level handler to end all threads upon interrupt
-    # for vrc in VideoRecorder.__instances__: #static class variable
     # vrc = VideoRecorder._instances
     for vrc in VideoRecorder._instances:
         vrc.stop_recording()
@@ -256,6 +255,9 @@ class VideoRecorder:
         if self.isStopped.is_set():
             return
         self.isStopped.set()
+        # if hasattr(self, 'relay_buffer'):
+        #     with self.relay_buffer.mutex:
+        #         self.relay_buffer.shutdown() # wrong attribute ?!
         print("in Stop, joining threads")
         # if self.streamThread: 
         if self.streamThread and self.streamThread.is_alive(): # could have somehow stopped before it got started (e.g. Camera errors)

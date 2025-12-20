@@ -16,6 +16,8 @@ import os
 import queue # Import the queue module
 import traceback
 from PIL import Image, ImageTk
+from numpy import zeros
+from numpy import random
 
 
 
@@ -42,6 +44,7 @@ class ExperimentApp:
         self.experiment_thread = None
         self.abort_flag = threading.Event() # Used to signal the experiment thread to stop
         self.progress_queue = None # Will be created in _start_experiment
+        self._enable_camera_stream = False
         self._experiment_running = False
         self._error_happened = False # not important, but makes user dialogs more precise
 
@@ -387,20 +390,54 @@ class ExperimentApp:
 
     def _begin_camera_feed(self):
         self._enable_camera_stream = True
-        self._camera_buffer = queue.Queue(maxsize=5)
+        # self._camera_buffer = queue.Queue(maxsize=5)
+        self._camera_buffer = queue.Queue(maxsize=0)
         self._camera_feed_window = tk.Toplevel(self.root)
+        self._camera_feed_window.protocol("WM_DELETE_WINDOW", self._stop_camera_feed)
         self._camera_feed_window.title = 'Live camera feed'
-        self._camera_feed_window.geometry('1440x1080')
+        # self._camera_feed_window.geometry('1440x1080')
+        self._camera_feed_window.geometry('1080x1440')
         self._camera_feed = tk.Canvas(self._camera_feed_window)
-        emptyImg = ImageTk.PhotoImage(image=np.zeros((1440,1080)))
-        self._camera_img = self._camera_feed.create_image(0,0, image=emptyImg)
+        self._camera_feed.pack(fill=tk.BOTH, expand=True) # tk.Canvas defaults to small size (around 380x260 px); canvas in window is likely tiny white square at top
+        # emptyImg = ImageTk.PhotoImage(image=Image.fromarray(zeros((1440,1080))))
+        emptyImg = ImageTk.PhotoImage(image=Image.fromarray(random.random((1440,1080))))
+        self._camera_img = self._camera_feed.create_image(0,0, image=emptyImg, anchor='nw') # anchor mean the part of image that is anchored at point (0,0). Defaults to center of image
+        self._camera_feed.image = emptyImg
+        if hasattr(self, 'videoRecorder'):
+            self.videoRecorder.enable_relaying_frames(self._camera_buffer, 4)
+            self.root.after(10, self._update_camera_feed)
 
+    def _stop_camera_feed(self):
+        self._enable_camera_stream = False
+        if hasattr(self, 'videoRecorder'):
+            self.videoRecorder.disable_relaying_frames()
+        # self._camera_buffer = None
+        self._camera_feed_window.destroy()
 
     def _update_camera_feed(self):
-        while self._enable_camera_stream:
-            new_image = Image.from_array(self._camera_buffer.get(block=True))
-            self._camera_feed.itemconfig(self._camera_img, image=ImageTk.PhotoImage(new_image))
-        self._camera_feed.create_text(160, 120, text="Experiment Ended", fill="red", font=("Arial", 16))
+        # while self._enable_camera_stream:
+        # print("updating camera")
+        if not self._enable_camera_stream:
+            return
+        if not self._experiment_running:
+            self._camera_feed.create_text(160, 120, text="Experiment Ended", fill="red", font=("Arial", 16))
+            return
+        try:
+            # print("receiving frame", self._camera_buffer.qsize())
+            frame = self._camera_buffer.get_nowait()
+            # print(frame.mean())
+            new_image = Image.fromarray(frame)
+            new_image = ImageTk.PhotoImage(new_image)
+            self._camera_feed.itemconfig(self._camera_img, image=new_image)
+            self._camera_feed.image = new_image
+        except (queue.Empty, AttributeError):
+            pass
+        except Exception as e:
+            print('exception here')
+            self.catch_report_all_exceptions(e)
+        finally:
+            self.root.after(12, self._update_camera_feed)
+
 
     def _start_experiment(self):
         # params = self._parse_input()
