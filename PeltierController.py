@@ -100,22 +100,23 @@ class PeltierController():
 
 
 class Temperature_Sensor:
+    read_command: bytes = b'getTH\n' # the command that is sent to read from sensor
     def __init__(self, sensorInterface, **MCU_kwargs):
         # self.MCUobj = MCU_interface.get_MCU(MCUtype = 'XIAO_RP2040')
         self.MCUobj = MCU_interface.get_MCU(**MCU_kwargs)
-        if sensorInterface == 'aht21':
+        if sensorInterface == 'aht21' or sensorInterface=='sht41':
             self._convert = self._convert_readout_to_tuple_aht21
         return
     
-    def _convert_readout_to_tuple_aht21(self, readout) -> tuple[float, float] :
+    def _convert_readout_to_tuple_aht21(self, readout: bytes) -> tuple[float, float] :
         readout = readout.decode().strip()
         readout = readout.split('\t')
         temp = float(readout[0].split('=')[1])
         humid = float(readout[1].split('=')[1])
         return temp, humid
 
-    def read(self):
-        return self.MCUobj.ask_for(b'getTH\n')        
+    def read(self) -> bytes :
+        return self.MCUobj.ask_for(self.read_command)        
     
-    def get(self):
+    def get(self) -> tuple[float,float] :
         return self._convert(self.read())

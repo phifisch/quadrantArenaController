@@ -4,15 +4,112 @@ Controls the temperature/humpidity sensor attached to the quadrant arena (4-way 
 
 */
 
-#define TEMPERATURE_SENSOR_TYPE   AHT21
+#define AHT21_TEMPERATURE_SENSOR    false
+#define SHT41_TEMPERATURE_SENSOR    true
 
 
 #include <Wire.h>
 #include <Arduino.h>
 
-#ifdef TEMPERATURE_SENSOR_TYPE
+
+// #if AHT21_TEMPERATURE_SENSOR && SHT41_TEMPERATURE_SENSOR
   #include <Adafruit_AHTX0.h>
+  #include <Adafruit_SHT4x.h>
+
+  enum SensorType { SENSOR_AHT21 = 0 , 
+                      SENSOR_SHT41 ,
+                      SENSOR_NONE = -1 };
+
+  class DualSensor {
+    /*This class is a wrapper around the 2 (possibly extended in the future?) sensors
+    that we may encounter in our setup. It is backwards compatible with older client-side code
+    that requests temperature reads. If there is only one sensor, it will read from that. 
+    It defaults to the AHT21 sensor if present*/
+    private:
+      Adafruit_AHTX0 sensor_AHT21;
+      Adafruit_SHT4x sensor_SHT41;
+      bool aht_found = false;
+      bool sht_found = false;
+      
+      SensorType default_sensor_id = SENSOR_NONE;
+
+    public:
+    // Adafruit_AHTX0 sensor_AHT21;
+    // Adafruit_SHT4x sensor_SHT41;
+    
+      // Initialize both sensors
+      bool begin() {
+        // Try to start AHT
+        aht_found = sensor_AHT21.begin();
+        if (aht_found) 
+          default_sensor_id = SENSOR_AHT21;
+        else
+          Serial.println("Warning: AHT21 not found.");
+        // Try to start SHT
+        sht_found = sensor_SHT41.begin();
+        if (sht_found) {
+          Serial.println("SHT41 found.");
+          // If AHT was missing, make SHT the default automatically
+          if (default_sensor_id == SENSOR_NONE) {
+              Serial.println("--> Auto-switching default to SHT41.");
+              default_sensor_id = SENSOR_SHT41;
+          }
+        } else {
+          Serial.println("Warning: SHT41 not found.");
+        }        // Return true if AT LEAST one is found
+        return (default_sensor_id != SENSOR_NONE);
+      }
+
+      SensorType getDefaultID() {
+        return default_sensor_id;
+      }
+
+      /*bool getEvent(&sensors_event_t temperature, &sensors_event_t humidity) {
+        bool outcome1 = sensor_AHT21.getEvent(temperature, humidity);
+        bool outcome2 = sensor_SHT41.getEvent(temperature, humidity);
+        return (outcome1 && outcome2)
+      } */
+  
+    // --- OVERLOAD 1: Legacy Support with default selection ---
+    // This matches the signature called by old code, using 'getTH'
+    // We default this to Sensor 0 (AHT) to act as the primary control sensor.
+    bool getEvent(sensors_event_t* humidity, sensors_event_t* temp) {
+      if (default_sensor_id == SENSOR_NONE)
+        return false;
+        // return getEvent(0, humidity, temp); 
+        return getEvent((int)default_sensor_id, humidity, temp);
+    }
+
+    // --- OVERLOAD 2: Specific Addressing ---
+    // Allows requesting a specific sensor index
+    bool getEvent(int index, sensors_event_t* humidity, sensors_event_t* temp) {
+        // Cast integer index to Enum for internal clarity
+        SensorType id = (SensorType)index;
+        if (id == 0 && aht_found) {
+            return sensor_AHT21.getEvent(humidity, temp);
+        } 
+        else if (id == 1 && sht_found) {
+            return sensor_SHT41.getEvent(humidity, temp);
+        }
+        // If requested sensor isn't valid/found, zero out data and return false
+        temp->temperature = -273;
+        humidity->relative_humidity = 0;
+        return false;
+    }
+  };
+ 
+ 
+ DualSensor tempHumSensor;
+
+/*
+#elif AHT21_TEMPERATURE_SENSOR
+  #include <Adafruit_AHTX0.h>
+  Adafruit_AHTX0 tempHumSensor;
+#elif SHT41_TEMPERATURE_SENSOR
+  #include <Adafruit_SHT4x.h>
+  Adafruit_SHT4x tempHumSensor;
 #endif
+*/
 
 // no imports needed for controlling Peltier with MikroE H-bridge 8 (direct digital out to board)
 #define PELTIER_ENABLE_PIN  D0
@@ -21,31 +118,48 @@ Controls the temperature/humpidity sensor attached to the quadrant arena (4-way 
 struct repeating_timer thermoTimer; // a struct to hold the timer data for the thermostat
 float thermostat_temperature = -273.;
 float thermostat_margin = 0.5;
+SensorType thermostat_sensor = SENSOR_NONE;
 
 float tempC; //To store the temperature in C
 float humidity; //To store the humidity
 
-Adafruit_AHTX0 aht;
-
 String cmdString = "";      // a String to hold incoming data
 bool cmdComplete = false;  // whether the string is complete
+
+
+// Forward declarations
+void cool_down();
+void heat_up();
+void peltier_standby();
+void enable_thermostat();
+bool stop_thermostat();
+bool thermostat_timer_callback(struct repeating_timer *thermo);
+
+
 
 void setup() {
   // put your setup code here, to run once:
   Serial.begin(9600);
   // AHT20 start
-  Serial.println("Adafruit AHT10/AHT20 demo!");
-  if (! aht.begin()) {
-    Serial.println("Could not find AHT? Check wiring");
-    // while (1) delay(10);
+  Serial.println("Initializing Dual Sensor Setup...");
+  if (! tempHumSensor.begin()) {
+    Serial.println("Could not find any sensors? Check wiring");
   }
-  Serial.println("AHT10 or AHT20 found");
+  else {
+    Serial.println("Sensors initialized.");
+  }
 
   pinMode(PELTIER_ENABLE_PIN, OUTPUT);
   pinMode(PELTIER_FWD_REV_PIN, OUTPUT);
   pinMode(PELTIER_PWM_PIN, OUTPUT);
 
+  // Ensure off at boot
+  peltier_standby();
+
 }
+
+
+
 
 
 void loop() {
@@ -54,22 +168,57 @@ void loop() {
   {
     if(strncmp(cmdString.c_str(), "getTH", 5)==0) // strcmp returns 0 when equal (can also be >0 or <0)
     {
-      // clear the string:
+
+      int requested_index = SENSOR_NONE; // Default to -1
+      // Check if user sent "getTH 1" or just "getTH"
+      int args_parsed = sscanf(cmdString.c_str(), "getTH %d", &requested_index); // sscanf returns the number of items successfully read
+
+      // clear the string ASAP to prevent double processing
       cmdString = "";
       cmdComplete = false;
 
-      sensors_event_t humidity1, temp; //Tim had to change to humidity1
-      aht.getEvent(&humidity1, &temp);// populate temp and humidity objects with fresh data
-      tempC = (temp.temperature);
-      humidity = (humidity1.relative_humidity);
+      sensors_event_t new_humidity, temp;
+      bool success = false;
 
-      //pack results into single output operation
-      // Serial.println( sprintf("Temperature [degC] = %f\tHumidity [%] = %f",tempC,humidity1) );
-      Serial.print("Temperature [degC] = ");
-      Serial.print(tempC);
-      Serial.print("\tHumidity [%] = ");
-      Serial.print(humidity);
-      Serial.print("\n");
+      // If user provided specific sensor index (0 or 1), use it.
+      // If user typed simply "getTH", use the legacy overload.
+      if (args_parsed == 1 && requested_index >= 0) {
+          success = tempHumSensor.getEvent(requested_index, &new_humidity, &temp);
+      } else {
+          success = tempHumSensor.getEvent(&new_humidity, &temp);
+          // For display purposes, grab the ID that was actually used
+          requested_index = (int)tempHumSensor.getDefaultID();
+      }
+      // tempHumSensor.getEvent(&new_humidity, &temp);// populate temp and humidity objects with fresh data
+
+      if(success) {
+        tempC = (temp.temperature);
+        humidity = (new_humidity.relative_humidity);
+
+        // Serial.println( sprintf("Temperature [degC] = %f\tHumidity [%] = %f",tempC,humidity) ); //%f doesn't work in Arduino
+        //pack results into multiple output operations
+        Serial.print("Temperature [degC] = ");
+        Serial.print(tempC);
+        Serial.print("\tHumidity [%] = ");
+        Serial.print(humidity);
+        Serial.print("Sensor = : ");
+        switch(requested_index){
+          case SENSOR_AHT21:
+            Serial.print("AHT");
+            break;
+          case SENSOR_SHT41:
+            Serial.print("AHT");
+            break;
+          default:
+            Serial.print(requested_index);
+        }
+        // if(requested_index == SENSOR_AHT)    Serial.print("AHT");
+        // else 
+        //   if(requested_index == SENSOR_SHT)   Serial.print("SHT");
+        // else
+        //   Serial.print(requested_index);
+        Serial.print("\n");
+      }
     }
     
     else if(strncmp(cmdString.c_str(), "beCool", 6) ==0 ) {
@@ -102,14 +251,10 @@ void loop() {
         // enable_thermostat()
         char targetTemp_str[12] = {'\0'};
         char tempMargin_str[12] = {'\0'};
-        uint8_t matched = sscanf(cmdString.c_str(), "thermostat %s %s", &targetTemp_str, &tempMargin_str);
-        if(matched == 1) {
-          thermostat_temperature = (float)(atof(targetTemp_str));
-        }
-        else if(matched == 2) {
-          thermostat_temperature = (float)(atof(targetTemp_str));
-          thermostat_margin = (float)(atof(tempMargin_str));
-        }
+        int sensorIndex = thermostat_sensor; //
+        uint8_t matched = sscanf(cmdString.c_str(), "thermostat %s %s %d", &targetTemp_str, &tempMargin_str, &sensorIndex);
+        if(matched >= 1)   thermostat_temperature = (float)(atof(targetTemp_str));
+        if(matched >= 2)   thermostat_margin = (float)(atof(tempMargin_str));        
 
         enable_thermostat();
       }
@@ -123,8 +268,10 @@ void loop() {
     }
   
   }
-
 }
+
+
+
 
 void serialEvent() {
   while (Serial.available()) {
@@ -160,6 +307,8 @@ void peltier_standby() {
 }
 
 void enable_thermostat() {
+  cancel_repeating_timer(&thermoTimer); // cancel any existing timer to ward against errors
+  if (thermostat_sensor==SENSOR_NONE)    thermostat_sensor = tempHumSensor.getDefaultID() ;
   // Initialize the timer
   // Args: (delay in ms, callback function, user data, pointer to timer struct)
   // A negative delay (-4000) means the delay is between the *start* of one call 
@@ -174,8 +323,14 @@ bool stop_thermostat(){
 
 bool thermostat_timer_callback(struct repeating_timer *thermo) {
   static sensors_event_t current_humidity, current_temp;
-    //Tim had to change to humidity1
-  aht.getEvent(&current_humidity, &current_temp);// populate temp and humidity objects with fresh data
+  bool success = false;
+  if (thermostat_sensor >= 0)
+    success = tempHumSensor.getEvent(thermostat_sensor, &current_humidity, &current_temp);// populate temp and humidity objects with fresh data, legacy call
+  else //this shouldn't actually happen because of extra line in enable_thermostat
+    success = tempHumSensor.getEvent(&current_humidity, &current_temp);// populate temp and humidity objects with fresh data, legacy call
+
+  if (!success)   return true; // need to abort here, making sure to run again
+
   tempC = (current_temp.temperature);
   if(tempC < (thermostat_temperature - thermostat_margin)){
     heat_up();
