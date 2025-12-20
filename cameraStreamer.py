@@ -28,8 +28,9 @@ def get__camera_recordings_dir(newpath):
 
 def _INTERRUPT(signum, frame): # a module level handler to end all threads upon interrupt
     # for vrc in VideoRecorder.__instances__: #static class variable
-    vrc = VideoRecorder._instance
-    vrc.stop_recording()
+    # vrc = VideoRecorder._instances
+    for vrc in VideoRecorder._instances:
+        vrc.stop_recording()
     # raise KeyboardInterrupt
     signal.default_int_handler(signum, frame)
 
@@ -92,10 +93,11 @@ def _get_output_filename():
 
 
 class VideoRecorder:
-
+    _instances = []
     def __init__(self, **kwargs):
         self.cam = self._init_camera_backend(**kwargs)
-        # reading a single frame from vcap stream for initializing 
+        VideoRecorder._instances.append(self)
+        # reading a single frame from vcap stream for initializing
         self.videoformat = kwargs.get('fileformat', 'avi')
         match self.videoformat:
             case 'avi':
