@@ -12,6 +12,7 @@ import logging
 from ArenaCommander import ArenaCommander
 from ExperimentController import *
 from TempHumidLogger import TempHumidLogger
+from PeltierController import PeltierController
 import os
 import queue # Import the queue module
 import traceback
@@ -38,6 +39,7 @@ class ExperimentApp:
         extra_menu = tk.Menu(self.menubar, tearoff=0)
         self.menubar.add_cascade(label="Extras", menu=extra_menu)
         extra_menu.add_command(label="Watch camera feed", command=self._begin_camera_feed)
+        extra_menu.add_command(label="set/monitor temperature", command=self._begin_temperature_control)
         # extra_menu.add_separator()
         # --- End of Menu Bar ---
 
@@ -77,7 +79,7 @@ class ExperimentApp:
         self.storage_location_var = tk.StringVar(value="/media/linlab/dataDrive/quadrantArena/data")
 
         self._create_main_widgets()
-        self._layout_widgets()
+        self._layout_main_widgets()
 
         self.experiment_parameters = StimulationParams() # initiate empty
         self.cameraParams = {} # this one empty too, to allow default arguments in camera class when left empty
@@ -155,7 +157,7 @@ class ExperimentApp:
         self.abort_button = ttk.Button(self.root, text="Abort", command=self._abort_experiment, state=tk.DISABLED)
 
 
-    def _layout_widgets(self):
+    def _layout_main_widgets(self):
         self.settings_frame.grid(row=0, column=0, padx=10, pady=10, sticky="nsew")
         for i, widget in enumerate([self.n_repeats_entry, self.intensities_entry,
                                     self.pulse_durations_entry, self.pause_durations_entry,
@@ -720,6 +722,96 @@ class ExperimentApp:
         button = tk.Button(win, text="Dismiss", command=win.destroy)
         button.pack()
 
+
+    def _begin_temperature_control(self):
+        # deal with hardware
+        self._enable_temperature = True
+        self._peltier = PeltierController(...)
+        # make the window
+        self._temp_control_window = tk.Toplevel(self.root)
+        self._temp_control_window.protocol("WM_DELETE_WINDOW", self._stop_temp_control)
+        self._temp_control_window.title = 'Set and monitor temperature'
+        self._temp_control_window.geometry('400x600')
+        # make the widgets: a frame for controls, a frame for temperature readings
+        # widgets for temperature control
+        self._temp_controls_frame = ttk.LabelFrame(self._temp_control_window, text="temperature control")
+        self.target_temp = tk.StringVar(value='25')
+        self.target_margin = tk.StringVar(value="0.5")
+        self.target_temp.trace_add("write", self._on_temp_setting_change) # only check if number
+        self.target_margin.trace_add("write", self._on_temp_setting_change) # only check if number
+        ttk.Label(self._temp_controls_frame, text='target temperature:').grid(row=1,column=0, sticky='w', padx=5, pady=2)
+        self._target_temp_entry = ttk.Entry(self._temp_controls_frame, textvariable=self.target_temp)
+        ttk.Label(self._temp_controls_frame, text='target temperature margin:').grid(row=2,column=0, sticky='w', padx=5, pady=2)
+        self._temp_margin_entry = ttk.Entry(self._temp_controls_frame, textvariable=self.target_margin)
+        # buttons: "just heat", "stop", "just cool it", "start/stop thermostat"
+        self.heat_button = ttk.Button(self._temp_controls_frame, text='just heat (no limit)', command=(lambda : self._peltier.heat_up()))
+        self.cool_button = ttk.Button(self._temp_controls_frame, text='just cool (no limit)', command=lambda : self._peltier.cool_down())
+        self.thermostat_button = ttk.Button(self._temp_controls_frame, text='start thermostat (no limit)', command=self._start_thermostat)
+        self.stop_button = ttk.Button(self._temp_controls_frame, text='stop peltier', command=self._stop_peltier)
+
+        # widget for temperature sensor readout
+        self._current_temp_readout = tk.StringVar(value="None")
+        self._current_humid_readout = tk.StringVar(value="None")
+        self._temp_readout_frame = ttk.LabelFrame(self._temp_control_window, text="current temperature sensor readout")
+        ttk.Label(self._temp_readout_frame, text="current temperature read:").grid(row=0, column=0, sticky='w', padx=5, pady=2)
+        self._temp_readout_label = ttk.Label(self._temp_readout_frame, textvariable=self._current_temp_readout).grid(row=0, column=1)
+        ttk.Label(self._temp_readout_frame, text="current humidity read:").grid(row=1, column=0, sticky='w', padx=5, pady=2)
+        self._humid_readout_label = ttk.Label(self._temp_readout_frame, textvariable=self._current_humid_readout).grid(row=1, column=1)
+
+    def _stop_peltier(self):
+        self._peltier.stop_thermostat()
+        self._peltier.stop_peltier()
+
+    def _start_thermostat(self):
+        # assumes entries has been validated
+        target_temp = float(self._target_temp_entry.get())
+        target_margin = float(self._temp_margin_entry.get())
+        self._peltier.set_thermostat(target_temp, target_margin)
+        self._peltier.start_thermostat_MCU() # do it on MCU, reduce load on PC/USB
+
+    def _on_temp_setting_change(self):
+        """validates the values in the temperature control fields"""
+        self.thermostat_button.config(state=tk.DISABLED)
+        # validate temperature
+        try:
+            temp = float(self._target_temp_entry.get())
+            if temp < 10. or temp > 35:   raise ValueError("out of acceptable range")
+            self._target_temp_entry.config(style="TEntry")
+        except (ValueError, TypeError):
+            self._target_temp_entry.config(style="Error.TEntry")
+            return
+        except Exception as e:
+            self.catch_report_all_exceptions(e)
+            return
+
+        # validate margin
+        try:
+            margin = float(self._temp_margin_entry.get())
+            if margin < 0.05 or margin > 10.:   raise ValueError("out of acceptable range")
+            self._temp_margin_entry.config(style="TEntry")
+        except (ValueError, TypeError):
+            self._temp_margin_entry.config(style="Error.TEntry")
+            return
+        except Exception as e:
+            self.catch_report_all_exceptions(e)
+            return
+
+        self.thermostat_button.config(state=tk.NORMAL)        
+        
+
+    def _stop_temp_control(self):
+        self._enable_temperature = False
+        self._stop_peltier()
+
+    def _update_temperature(self):
+        if self._enable_temperature:
+            try:
+                temp, humid = self._temperature_sensor.get()
+            except: # catch all to avoid getting hung up here
+                temp, humid = ("NA", "NA") # dummy data for display
+            self._current_temp_readout.set(str(temp))
+            self._current_humid_readout.set(str(humid))
+            self.root.after(4000, self._update_temperature)
 
 
 # Main part of the application
