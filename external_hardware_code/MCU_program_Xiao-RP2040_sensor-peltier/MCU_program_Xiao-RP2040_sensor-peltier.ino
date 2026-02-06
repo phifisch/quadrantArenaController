@@ -7,10 +7,10 @@ Controls the temperature/humpidity sensor attached to the quadrant arena (4-way 
 
 */
 
-#define DEBUG true
+#define DEBUG false
+#define HEATER_ADDED false
 #define AHT21_TEMPERATURE_SENSOR true
 #define SHT41_TEMPERATURE_SENSOR true
-#define HEATER_ADDED true
 #define FAST_HEATER_MARGIN 0.8 // this is the margin outside of which the dedicated (non-peltier) heater is used for thermostat operation
 #define HEATER_ENABLE_PIN D3
 #include <Wire.h>
