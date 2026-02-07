@@ -726,37 +726,50 @@ class ExperimentApp:
     def _begin_temperature_control(self):
         # deal with hardware
         self._enable_temperature = True
-        self._peltier = PeltierController(...)
+        self._peltier = PeltierController(25., margin=0.25, sensorInterface='aht21', MCU_type='XIAO_RP2040')
         # make the window
         self._temp_control_window = tk.Toplevel(self.root)
         self._temp_control_window.protocol("WM_DELETE_WINDOW", self._stop_temp_control)
-        self._temp_control_window.title = 'Set and monitor temperature'
+        self._temp_control_window.title('Set and monitor temperature')
         self._temp_control_window.geometry('400x600')
         # make the widgets: a frame for controls, a frame for temperature readings
         # widgets for temperature control
         self._temp_controls_frame = ttk.LabelFrame(self._temp_control_window, text="temperature control")
+        self._temp_controls_frame.pack(fill="x", padx=10, pady=5)
+
         self.target_temp = tk.StringVar(value='25')
         self.target_margin = tk.StringVar(value="0.5")
         self.target_temp.trace_add("write", self._on_temp_setting_change) # only check if number
         self.target_margin.trace_add("write", self._on_temp_setting_change) # only check if number
         ttk.Label(self._temp_controls_frame, text='target temperature:').grid(row=1,column=0, sticky='w', padx=5, pady=2)
         self._target_temp_entry = ttk.Entry(self._temp_controls_frame, textvariable=self.target_temp)
+        self._target_temp_entry.grid(row=1, column=1, padx=5, pady=2)
         ttk.Label(self._temp_controls_frame, text='target temperature margin:').grid(row=2,column=0, sticky='w', padx=5, pady=2)
         self._temp_margin_entry = ttk.Entry(self._temp_controls_frame, textvariable=self.target_margin)
+        self._temp_margin_entry.grid(row=2, column=1, padx=5, pady=2)
         # buttons: "just heat", "stop", "just cool it", "start/stop thermostat"
         self.heat_button = ttk.Button(self._temp_controls_frame, text='just heat (no limit)', command=(lambda : self._peltier.heat_up()))
         self.cool_button = ttk.Button(self._temp_controls_frame, text='just cool (no limit)', command=lambda : self._peltier.cool_down())
         self.thermostat_button = ttk.Button(self._temp_controls_frame, text='start thermostat (no limit)', command=self._start_thermostat)
         self.stop_button = ttk.Button(self._temp_controls_frame, text='stop peltier', command=self._stop_peltier)
+        self.heat_button.grid(row=3, column=0, pady=2)
+        self.cool_button.grid(row=3, column=1, pady=2)
+        self.thermostat_button.grid(row=3, column=2, columnspan=2, sticky='ew', padx=5)
+        self.stop_button.grid(row=5, column=0, columnspan=2, sticky='ew', padx=5, pady=5)
 
         # widget for temperature sensor readout
+        
         self._current_temp_readout = tk.StringVar(value="None")
         self._current_humid_readout = tk.StringVar(value="None")
         self._temp_readout_frame = ttk.LabelFrame(self._temp_control_window, text="current temperature sensor readout")
+        self._temp_readout_frame.pack(fill="x", padx=10, pady=5)
+        
         ttk.Label(self._temp_readout_frame, text="current temperature read:").grid(row=0, column=0, sticky='w', padx=5, pady=2)
-        self._temp_readout_label = ttk.Label(self._temp_readout_frame, textvariable=self._current_temp_readout).grid(row=0, column=1)
+        self._temp_readout_label = ttk.Label(self._temp_readout_frame, textvariable=self._current_temp_readout)
+        self._temp_readout_label.grid(row=0, column=1)
         ttk.Label(self._temp_readout_frame, text="current humidity read:").grid(row=1, column=0, sticky='w', padx=5, pady=2)
-        self._humid_readout_label = ttk.Label(self._temp_readout_frame, textvariable=self._current_humid_readout).grid(row=1, column=1)
+        self._humid_readout_label = ttk.Label(self._temp_readout_frame, textvariable=self._current_humid_readout)
+        self._humid_readout_label.grid(row=1, column=1)
 
     def _stop_peltier(self):
         self._peltier.stop_thermostat()
