@@ -1,22 +1,28 @@
 import serial
+import serial.tools.list_ports #needs separate, full import
+
 
 class NotConnectedException(Exception):
     pass
 
 class ArenaCommander():
+    # make this behave as a singleton
+    _instance = None
+    def __new__(cls):
+        if cls._instance is None:
+            print('Creating the object')
+            cls._instance = super(ArenaCommander, cls).__new__(cls)
+            # Put any initialization here.
+        return cls._instance
+
     def __init__(self, address=None):
         if address is None:
             try:
-                address = '/dev/ttyACM0'
+                address = self._detect_Teensyduino_port()
                 self.serob = serial.Serial(address)
-            except serial.serialutil.SerialException:
-                try:
-                    address = '/dev/ttyACM1'
-                    self.serob = serial.Serial(address)
-                except serial.serialutil.SerialException:
-                    raise NotConnectedException('No valid address given')
-            finally:
                 self.serob.close()
+            except serial.serialutil.SerialException:
+                raise NotConnectedException('No valid address found for Teensyduino')
         else:
             try:
                 self.serob = serial.Serial(address)
@@ -24,9 +30,14 @@ class ArenaCommander():
             except serial.serialutil.SerialException:
                 raise NotConnectedException('Invalid address given')
         self.address = address
-        self.serob = None
+        # self.serob = None
         #self.serob = serial.Serial(address)
     
+    def _detect_Teensyduino_port(self):
+        po = serial.tools.list_ports.comports()
+        teensyP = [p for p in po if p.manufacturer=='Teensyduino']
+        return teensyP[0].device
+
     def ir(self, val):
         self._validateSerOb()
         self.serob.write(f'ir {val}\r'.encode())
@@ -63,22 +74,22 @@ class ArenaCommander():
         self._validateSerOb()
         self.serob.write(b'reset\r')
     def open(self):
-        self.serob = serial.Serial(self.address)
+        self.serob.open()
     def _validateSerOb(self):
-        if self.serob is None:
+        if not self.serob.is_open:
             raise NotConnectedException('connection has not been opened. Call .open() or use with()')
     def __enter__(self):
-        if self.serob is None:
-            # self.serob = serial.Serial(address)
-            self.open()
+        if not self.serob.is_open:
+            self.serob.open()
+
         return self
     def __exit__(self, type, value, traceback):
         self.off()
         self.ir(0)
-        self.serob.close()
-        self.serob = None
+        self.close()
     def close(self):
         self.serob.close()
+        self.serob = None
     def write(self, cmd):
         if not cmd[-1]==b'\r':
             cmd = cmd+b'\r'

@@ -2,39 +2,118 @@ import time
 # import os
 from datetime import datetime
 from cameraStreamer import *
-from random import shuffle
 import logging
 from ArenaCommander import ArenaCommander
-from ExperimentController import StimulationParams, ExperimentController
+from ExperimentController import StimulationParams, ExperimentController, Inverter, Shuffler
+from TempHumidLogger import TempHumidLogger
+import os
+
+# recordings_dir = '/run/media/dataDrive/quadrantArena/data' # on Manjaro
+recordings_dir = '/media/linlab/dataDrive/quadrantArena/data'
+change_camera_recordings_dir(recordings_dir)
+
+
 
 # setup experiment parameters
-intensities_log2 = list(range(0,7))
+intensities_log2 = list(range(0,7,1))
 intensities = [2**it for it in intensities_log2]
-def shuffler(size): #slighlty messy, could use randint
-    l = list(range(size))
-    while True:
-        shuffle(l)
-        yield l
+intensities.append(100)
+# intensities = [4, 16,100]
+
+# def inverter(size):
+#     """returns a list of numbers 0-<size>, first in order, then revrsing order every time"""
+#     l = list(range(size))
+#     while True:
+#         yield l
+#         yield l[::-1]
+
 experParams = StimulationParams(
-    nRepeats=10,
+    nRepeats=6,
     intensities=intensities,
     pulseDuration=30,
     pauseDuration=30,
-    orderingFunction = lambda : next(shuffler(len(intensities)) )
+    # orderingFunction = Shuffler(len(intensities)),
+    orderingFunction = Inverter(len(intensities)) ,
                     )
 
+"""
+durations=[5,10,15,30,60, 120]
+durations = durations[::-1]
+experParams = StimulationParams(
+    nRepeats=4,
+    intensities=32,
+    pulseDuration=durations,
+    pauseDuration=30,
+    # orderingFunction = lambda : next(shuffler(len(durations)) )
+    orderingFunction = lambda : next(inverter(len(durations)) )
+                    )
+"""
 
-vrc = VideoRecorder()
+# time.sleep(60*6)
 
-logging.basicConfig(filename=vrc.out_filename+'.log', level=logging.INFO)
+
+vrc = VideoRecorder(exposure=1500., gamma=1.0)
+
+logging.basicConfig(filename=os.path.splitext(vrc.out_filename)[0]+'.log', level=logging.INFO)
+vrc.enable_logging()
+
+envLogger = TempHumidLogger()
+envLogger.startLogging()
+
+expC = ExperimentController(experParams)
 
 vrc.start_recording()
-vrc.enable_logging()
+
+expC.run()
+
 
 time.sleep(2)
 
+envLogger.stopLogging()
+
 vrc.stop_recording()
 
-runExp()
+# runExp()
+
+# because python needs sudo rights when using the FLIR camera, should change ownership at the end
+os.chown(vrc.out_filename, 1000, 1000)
+os.chown(os.path.splitext(vrc.out_filename)[0]+'.log', 1000, 1000)
 
 
+
+"""
+experParams = StimulationParams(
+    nRepeats=6,
+    intensities=intensities,
+    pulseDuration=30,
+    pauseDuration=30,
+    # orderingFunction = Shuffler(len(intensities)),
+    orderingFunction = Inverter(len(intensities)) ,
+                    )
+
+vrc = VideoRecorder(exposure=1500., gamma=1.0)
+
+logger = logging.getLogger()
+origFormatter = logger.handlers[0].formatter
+logger.handlers[0].stream.close()
+logger.removeHandler(logger.handlers[0])
+
+file_handler = logging.FileHandler(os.path.splitext(vrc.out_filename)[0]+'.log')
+file_handler.setLevel(logging.INFO)
+file_handler.setFormatter(origFormatter)
+logger.addHandler(file_handler)
+
+vrc.enable_logging()
+vrc.start_recording()
+envLogger = TempHumidLogger()
+envLogger.startLogging()
+expC = ExperimentController(experParams)
+expC.run()
+time.sleep(2)
+envLogger.stopLogging()
+vrc.stop_recording()
+# because python needs sudo rights when using the FLIR camera, should change ownership at the end
+os.chown(vrc.out_filename, 1000, 1000)
+os.chown(os.path.splitext(vrc.out_filename)[0]+'.log', 1000, 1000)
+
+"""

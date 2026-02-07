@@ -4,16 +4,17 @@ from experiment1 import Experiment_csChrimson_Shuffled_Intensities
 from cameraStreamer import *
 import time
 import threading
+from serial import SerialException
 
 # setup experiment on Teensy
 try:
     exp = Experiment_csChrimson_Shuffled_Intensities([0,2],1, port='/dev/ttyACM0')
-except SerialExcpetion as e:
+except SerialException as e:
     print(str(e))
     print('trying  port ttyACM1...')
 try:
     exp = Experiment_csChrimson_Shuffled_Intensities([0,2],1, port='/dev/ttyACM1')
-except SerialExcpetion as e:
+except SerialException as e:
     raise e
 
 exp.setup_experiment()
