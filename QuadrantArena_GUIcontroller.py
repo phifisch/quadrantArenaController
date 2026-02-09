@@ -20,6 +20,7 @@ from PIL import Image, ImageTk
 from numpy import zeros
 from numpy import random
 
+import pdb
 
 
 class ExperimentApp:
@@ -495,7 +496,12 @@ class ExperimentApp:
             # logging.basicConfig(filename=os.path.splitext(self.videoRecorder.out_filename)[0]+'.log', level=logging.INFO)
             setup_logging(os.path.splitext(self.videoRecorder.out_filename)[0]+'.log')
             
-            self.envLogger = TempHumidLogger(MCU_type='XIAO_RP2040')
+            try:
+                self.envLogger
+                self.env_measurement_queue = queue.Queue(4)
+                self.envLogger.messaging_queue = self.env_measurement_queue
+            except AttributeError:
+                self.envLogger = TempHumidLogger(MCU_type='XIAO_RP2040', messaging_queue=self.env_measurement_queue)
             self.envLogger.startLogging()
 
             self.videoRecorder.start_recording()
@@ -509,6 +515,9 @@ class ExperimentApp:
         except Exception as e: # catch all, just for reporting and cleanup
             self._experiment_running = False
             self.catch_report_all_exceptions(e)
+        finally:
+            self.envLogger.stopLogging()
+            self.env_measurement_queue.empty()
 
 
     def _set_IR_intensity(self):
@@ -733,11 +742,16 @@ class ExperimentApp:
                                             sensorInterface='aht21', 
                                             MCU_type='XIAO_RP2040')
 
+        try:
+            self.envLogger
+        except AttributeError:
+            self.envLogger = TempHumidLogger(MCU_type='XIAO_RP2040')
+
         # make the window
         self._temp_control_window = tk.Toplevel(self.root)
         self._temp_control_window.protocol("WM_DELETE_WINDOW", self._stop_temp_control)
         self._temp_control_window.title('Set and monitor temperature')
-        self._temp_control_window.geometry('400x600')
+        self._temp_control_window.geometry('580x300')
         # make the widgets: a frame for controls, a frame for temperature readings
         # widgets for temperature control
         self._temp_controls_frame = ttk.LabelFrame(self._temp_control_window, text="temperature control")
@@ -756,10 +770,10 @@ class ExperimentApp:
         self.cool_button = ttk.Button(self._temp_controls_frame, text='just cool (no limit)', command=lambda : self._peltier.cool_down())
         self.thermostat_button = ttk.Button(self._temp_controls_frame, text='start thermostat (no limit)', command=self._start_thermostat)
         self.stop_button = ttk.Button(self._temp_controls_frame, text='stop peltier', command=self._stop_peltier)
-        self.heat_button.grid(row=3, column=0, pady=2)
-        self.cool_button.grid(row=3, column=1, pady=2)
+        self.heat_button.grid(row=3, column=0, sticky='ew', pady=2, padx=5)
+        self.cool_button.grid(row=3, column=1, sticky='ew', pady=2, padx=5)
         self.thermostat_button.grid(row=3, column=2, columnspan=2, sticky='ew', padx=5)
-        self.stop_button.grid(row=5, column=0, columnspan=2, sticky='ew', padx=5, pady=5)
+        self.stop_button.grid(row=5, column=0, columnspan=3, sticky='ew', padx=5, pady=5)
 
         # widget for temperature sensor readout
         
@@ -774,6 +788,11 @@ class ExperimentApp:
         ttk.Label(self._temp_readout_frame, text="current humidity read:").grid(row=1, column=0, sticky='w', padx=5, pady=2)
         self._humid_readout_label = ttk.Label(self._temp_readout_frame, textvariable=self._current_humid_readout)
         self._humid_readout_label.grid(row=1, column=1)
+        self._temp_humid_extra_comments = tk.StringVar(value="") # empty space for extra comments like error reports or so
+        ttk.Label(self._temp_readout_frame, textvariable=self._temp_humid_extra_comments).grid(row=2,column=2, columnspan=2)
+
+        self.root.after(1000, self._update_temperature)
+
 
     def _stop_peltier(self):
         self._peltier.stop_thermostat()
@@ -815,15 +834,32 @@ class ExperimentApp:
 
         self.thermostat_button.config(state=tk.NORMAL)        
         
-
+        
     def _stop_temp_control(self):
-        self._enable_temperature = False
-        self._stop_peltier()
+        # Show a confirmation popup
+        # 'parent' ensures the popup appears over the temp window, not the main window
+        should_close = messagebox.askokcancel(
+            title="Stop Temperature Control?", 
+            message="Closing this window will turn off the heater/cooler and stop temperature regulation.\n\nAre you sure you want to proceed?",
+            parent=self._temp_control_window )
+        if should_close:
+            # Only run shutdown logic if user clicked "OK"
+            self._enable_temperature = False
+            self._stop_peltier()
+            self._temp_control_window.destroy()
+        else:
+            # If user clicked "Cancel", do nothing and return.
+            # The window stays open and the thermostat keeps running.
+            return
 
     def _update_temperature(self):
         if self._enable_temperature:
+            pdb.set_trace()
             try:
-                temp, humid = self._temperature_sensor.get()
+                if self.envLogger.messaging_queue and (self.envLogger.messaging_queue.qsize() > 0):
+                    temp, humid = self.envLogger.messaging_queue.get_nowait()['value']
+                else:
+                    temp, humid = self.envLogger.get_temp_humid()
             except: # catch all to avoid getting hung up here
                 temp, humid = ("NA", "NA") # dummy data for display
             self._current_temp_readout.set(str(temp))
