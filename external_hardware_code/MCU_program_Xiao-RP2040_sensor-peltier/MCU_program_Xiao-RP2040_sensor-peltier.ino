@@ -8,12 +8,12 @@ RESILIENCE UPGRADES:
 3. Thermal Fail-Safe: Turns OFF heaters immediately if sensor read fails.
 */
 
-#define DEBUG  true
+#define DEBUG  false
 
 #define AHT21_TEMPERATURE_SENSOR    true
 #define SHT41_TEMPERATURE_SENSOR    true
 
-#define HEATER_ADDED  true
+#define HEATER_ADDED  false
 #define FAST_HEATER_MARGIN  0.8 
 #define HEATER_ENABLE_PIN    D3
 
@@ -46,12 +46,18 @@ class DualSensor
       bool aht_found = false;
       bool sht_found = false;
       SensorType default_sensor_id = SENSOR_NONE;
+      // bool _i2c_started = false;
 
   public:
       // Initialize both sensors with retry logic capability
       bool begin() {
+        static bool _i2c_started = false;
         // explicitly start i2c bus
-        Wire.begin();
+        if (!_i2c_started) {
+          Wire.begin();
+          delay(10);
+          _i2c_started = true;
+        }
         // Determine if we need to slow down clock for stability (Standard 100kHz)
         Wire.setClock(100000); 
 
