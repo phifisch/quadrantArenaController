@@ -20,7 +20,6 @@ from PIL import Image, ImageTk
 from numpy import zeros
 from numpy import random
 
-import pdb
 
 
 class ExperimentApp:
@@ -498,9 +497,10 @@ class ExperimentApp:
             
             try:
                 self.envLogger
-                self.env_measurement_queue = queue.Queue(4)
-                self.envLogger.messaging_queue = self.env_measurement_queue
+                # self.env_measurement_queue = queue.Queue(4) # make and pass a new queue
+                # self.envLogger.messaging_queue = self.env_measurement_queue
             except AttributeError:
+                self.env_measurement_queue = queue.Queue(4) # make and pass a new queue
                 self.envLogger = TempHumidLogger(MCU_type='XIAO_RP2040', messaging_queue=self.env_measurement_queue)
             self.envLogger.startLogging()
 
@@ -515,9 +515,10 @@ class ExperimentApp:
         except Exception as e: # catch all, just for reporting and cleanup
             self._experiment_running = False
             self.catch_report_all_exceptions(e)
-        finally:
-            self.envLogger.stopLogging()
-            self.env_measurement_queue.empty()
+        # finally:
+        #     if hasattr(self, "envLogger"):
+        #         self.envLogger.stopLogging()
+        #         self.env_measurement_queue.empty()
 
 
     def _set_IR_intensity(self):
@@ -679,7 +680,9 @@ class ExperimentApp:
         if hasattr(self, 'videoRecorder'):
             time.sleep(2)
             self.videoRecorder.stop_recording()
+        if hasattr(self, 'envLogger'):
             self.envLogger.stopLogging()
+            self.env_measurement_queue.empty()
             # clean up the file permissions (because camera needs sudo)
             # -> not needed anymore after adjusting user group settings
             # os.chown(self.videoRecorder.out_filename, 1000, 1000)
@@ -854,10 +857,9 @@ class ExperimentApp:
 
     def _update_temperature(self):
         if self._enable_temperature:
-            pdb.set_trace()
             try:
-                if self.envLogger.messaging_queue and (self.envLogger.messaging_queue.qsize() > 0):
-                    temp, humid = self.envLogger.messaging_queue.get_nowait()['value']
+                if self.env_measurement_queue and (self.eenv_measurement_queue.qsize() > 0):
+                    temp, humid = self.env_measurement_queue.get_nowait()['value']
                 else:
                     temp, humid = self.envLogger.get_temp_humid()
             except: # catch all to avoid getting hung up here
