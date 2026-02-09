@@ -726,7 +726,13 @@ class ExperimentApp:
     def _begin_temperature_control(self):
         # deal with hardware
         self._enable_temperature = True
-        self._peltier = PeltierController(25., margin=0.25, sensorInterface='aht21', MCU_type='XIAO_RP2040')
+        self.target_temp = tk.StringVar(value='25')
+        self.target_margin = tk.StringVar(value="0.5")
+        self._peltier = PeltierController( float(self.target_temp.get()), 
+                                            margin=float(self.target_margin.get()),
+                                            sensorInterface='aht21', 
+                                            MCU_type='XIAO_RP2040')
+
         # make the window
         self._temp_control_window = tk.Toplevel(self.root)
         self._temp_control_window.protocol("WM_DELETE_WINDOW", self._stop_temp_control)
@@ -737,8 +743,6 @@ class ExperimentApp:
         self._temp_controls_frame = ttk.LabelFrame(self._temp_control_window, text="temperature control")
         self._temp_controls_frame.pack(fill="x", padx=10, pady=5)
 
-        self.target_temp = tk.StringVar(value='25')
-        self.target_margin = tk.StringVar(value="0.5")
         self.target_temp.trace_add("write", self._on_temp_setting_change) # only check if number
         self.target_margin.trace_add("write", self._on_temp_setting_change) # only check if number
         ttk.Label(self._temp_controls_frame, text='target temperature:').grid(row=1,column=0, sticky='w', padx=5, pady=2)
