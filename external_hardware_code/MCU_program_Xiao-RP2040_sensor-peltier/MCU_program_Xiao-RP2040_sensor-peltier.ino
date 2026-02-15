@@ -13,7 +13,7 @@ RESILIENCE UPGRADES:
 #define AHT21_TEMPERATURE_SENSOR    true
 #define SHT41_TEMPERATURE_SENSOR    true
 
-#define HEATER_ADDED  false
+#define HEATER_ADDED  true
 #define FAST_HEATER_MARGIN  0.8 
 #define HEATER_ENABLE_PIN    D3
 
@@ -336,7 +336,8 @@ void cool_down() {
   #endif
   digitalWrite(PELTIER_ENABLE_PIN, HIGH);
   digitalWrite(PELTIER_FWD_REV_PIN, HIGH);
-  analogWrite(PELTIER_PWM_PIN, 255);
+  // analogWrite(PELTIER_PWM_PIN, 255);
+  digitalWrite(PELTIER_PWM_PIN, HIGH);
 }
 
 void heat_up() {
