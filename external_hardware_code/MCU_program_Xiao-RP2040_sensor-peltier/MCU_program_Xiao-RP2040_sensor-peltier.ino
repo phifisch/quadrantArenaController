@@ -263,6 +263,11 @@ void loop() {
       #endif
     }
 
+    else if( strncmp(cmdString.c_str(), "heatPeltier", 11) == 0 ) {
+      cmdString = ""; cmdComplete = false;
+      heat_up();
+    }
+
     #if HEATER_ADDED
     else if(strncmp(cmdString.c_str(), "heatFast", 8) == 0 ) {
       cmdString = ""; cmdComplete = false;
