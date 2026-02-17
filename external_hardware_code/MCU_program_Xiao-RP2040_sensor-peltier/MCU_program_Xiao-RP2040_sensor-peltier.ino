@@ -27,6 +27,13 @@ RESILIENCE UPGRADES:
 #include <Adafruit_AHTX0.h>
 #include <Adafruit_SHT4x.h>
 
+const byte N_commands = 10;
+const char* commandList[N_commands] = {"getTH", "goHot", "beCool", 
+  "heatPeltier", "heatFast", "stopHeater", 
+  "standbyPeltier", 
+  "thermostat off / <target> <margin>",
+  "listCommands", "help" };
+
 enum SensorType
 {
   SENSOR_AHT21 = 0,
@@ -313,6 +320,10 @@ void loop() {
       }
       cmdString = ""; cmdComplete = false;
     }
+    else if(strncmp(cmdString.c_str(), "help", 4) == 0 || strncmp(cmdString.c_str(), "listCommands", 12) == 0 ) {
+      cmdString = ""; cmdComplete = false;
+      list_commands_to_serial();
+    }
     else {
       // Ignore empty newlines
       if (cmdString.length() > 1) Serial.println("Unknown command");
@@ -453,4 +464,12 @@ bool thermostat_timer_callback(struct repeating_timer *thermo) {
     peltier_standby();
   }
   return true;
+}
+
+
+void list_commands_to_serial() {
+  Serial.println("Here are all the valid commands: ");
+  for(byte i=0; i < N_commands; i++ ) {
+    Serial.println(commandList[i]);
+  }
 }
