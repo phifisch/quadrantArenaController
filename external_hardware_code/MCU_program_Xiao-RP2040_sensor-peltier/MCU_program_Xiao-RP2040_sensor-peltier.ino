@@ -44,8 +44,10 @@ enum SensorType
 class DualSensor
 {
   /*This class is a wrapper around the 2 (possibly extended in the future?) sensors
-  that we may encounter in our setup. It is backwards compatible with older client-side code
-  that requests temperature reads. If there is only one sensor, it will read from that.
+  that we may encounter in our setup. 
+  It is backwards compatible with older client-side code
+  that requests temperature reads. [cite: 8]
+  If there is only one sensor, it will read from that. [cite: 9]
   It defaults to the AHT21 sensor if present*/
   private:
       Adafruit_AHTX0 sensor_AHT21;
@@ -53,12 +55,14 @@ class DualSensor
       bool aht_found = false;
       bool sht_found = false;
       SensorType default_sensor_id = SENSOR_NONE;
-      // bool _i2c_started = false;
+      
+      // MOVED: Now a class member so we can reset it during re-initialization
+      bool _i2c_started = false;
+      int max_retries = 2; // Will attempt the read up to 3 times total
 
   public:
-      // Initialize both sensors with retry logic capability
+      // Initialize both sensors with retry logic capability 
       bool begin() {
-        static bool _i2c_started = false;
         // explicitly start i2c bus
         if (!_i2c_started) {
           Wire.begin();
@@ -66,13 +70,12 @@ class DualSensor
           _i2c_started = true;
         }
         // Determine if we need to slow down clock for stability (Standard 100kHz)
-        Wire.setClock(100000); 
+        Wire.setClock(100000);
 
         // --- Try to start AHT ---
-        // We check if it was ALREADY found to avoid re-initializing a working sensor needlessly
         if (!aht_found) {
              #if DEBUG
-             Serial.println("Attempting AHT21 connection..."); 
+             Serial.println("Attempting AHT21 connection...");
              #endif
              aht_found = sensor_AHT21.begin(&Wire);
              if (aht_found) {
@@ -84,9 +87,9 @@ class DualSensor
         // --- Try to start SHT ---
         if (!sht_found) {
             #if DEBUG
-            Serial.println("Attempting SHT4x connection..."); 
+            Serial.println("Attempting SHT4x connection...");
             #endif
-            sht_found = sensor_SHT41.begin(&Wire);
+            sht_found = sensor_SHT41.begin(&Wire); 
             if (sht_found) {
                 Serial.println("SUCCESS: SHT41 found.");
                 if (default_sensor_id == SENSOR_NONE) {
@@ -98,6 +101,19 @@ class DualSensor
 
         // Return true if AT LEAST one is found
         return (aht_found || sht_found);
+      }
+      
+      // NEW: Forcefully kills the I2C bus and restarts it
+      void reinitialize() {
+          #if DEBUG
+          Serial.println("WARNING: Sensor connection lost. Re-initializing I2C bus...");
+          #endif
+          Wire.end();       // Shut down the I2C hardware
+          delay(50);        // Give the bus lines time to settle
+          _i2c_started = false;
+          aht_found = false;
+          sht_found = false;
+          begin();          // Try to power up and find sensors again
       }
 
       SensorType getDefaultID() {
@@ -111,32 +127,56 @@ class DualSensor
           return false;
       }
 
-    // --- OVERLOAD 1: Legacy Support ---
+    // --- OVERLOAD 1: Legacy Support --- 
     bool getEvent(sensors_event_t* humidity, sensors_event_t* temp) {
       if (default_sensor_id == SENSOR_NONE)
         return false;
       return getEvent((int)default_sensor_id, humidity, temp);
     }
 
-    // --- OVERLOAD 2: Specific Addressing ---
+    // --- OVERLOAD 2: Specific Addressing WITH RETRIES ---
     bool getEvent(int index, sensors_event_t* humidity, sensors_event_t* temp) {
-      // Cast integer index to Enum for internal clarity
-      SensorType id = (SensorType)index;      
-      if(id == SENSOR_AHT21) {
-        if(!aht_found) return false; 
-        return sensor_AHT21.getEvent(humidity, temp);
-      }
-      else if (id == SENSOR_SHT41) {
-        if(!sht_found) return false;
-        return sensor_SHT41.getEvent(humidity, temp);
+      // Cast integer index to Enum for internal clarity 
+      SensorType id = (SensorType)index;
+      bool success = false;
+
+      // mitigation 1 against sensor problems: Retry Loop
+      for (int attempt = 0; attempt <= max_retries; attempt++) {
+          if(id == SENSOR_AHT21) {
+            if(aht_found) 
+              success = sensor_AHT21.getEvent(humidity, temp);
+          }
+          else if (id == SENSOR_SHT41) {
+            if(sht_found) 
+              success = sensor_SHT41.getEvent(humidity, temp);
+          }
+          // Break out early if successful
+          if (success) return true; 
+          
+          if (attempt < max_retries) delay(20); // Wait briefly before trying again
       }
 
-      // Invalid ID
-      temp->temperature = -273;
+      // mitigation 2 against sensor problems: re-initialization fallback
+      reinitialize();
+      delay(10);
+
+      // One final attempt post-reset
+      if(id == SENSOR_AHT21 && aht_found) {
+          success = sensor_AHT21.getEvent(humidity, temp);
+      }
+      else if (id == SENSOR_SHT41 && sht_found) {
+          success = sensor_SHT41.getEvent(humidity, temp);
+      }
+
+      if (success) return true;
+
+      // invalid ID or repeated failure
+      temp->temperature = -273; 
       humidity->relative_humidity = 0;
       return false;
   }
 };
+
 
 
 DualSensor tempHumSensor;
