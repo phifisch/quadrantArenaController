@@ -231,7 +231,7 @@ bool process_thermostat();
 
 
 void setup() {
-  Serial.begin(9600);
+  Serial.begin(57600);
   
   // RESILIENCE FIX 1: Non-blocking Serial Wait
   // Wait for Serial to open, but max out at 3 seconds so code runs without USB
