@@ -8,6 +8,16 @@ RESILIENCE UPGRADES:
 3. Thermal Fail-Safe: Turns OFF heaters immediately if sensor read fails.
 */
 
+ /*
+ If you send a manual getTH command over Serial, the main loop() will start talking to the I2C bus. 
+ If the (4-second) thermostat timer fires at that exact millisecond, the callback will also try to talk to the I2C bus.
+ Add our retries, delay() calls, and I2C re-initializations into the mix, and a collision is guaranteed. 
+ This leads to the I2C bus locking up or an MCU crash. Quite likely, that's why I never managed to run the dual sensors with thermostat control in tests
+ TO REMEDY:
+ We'll remove the reading of the sensor, which takes a certain time and may even call delay(). 
+ Instead set a flag and do the actual sensor reading in the main loop. 
+ */
+
 #define DEBUG  false
 
 #define AHT21_TEMPERATURE_SENSOR    true
@@ -34,6 +44,7 @@ const char* commandList[N_commands] = {"getTH", "goHot", "beCool",
   "thermostat off / <target> <margin>",
   "listCommands", "help" };
 
+
 enum SensorType
 {
   SENSOR_AHT21 = 0,
@@ -58,7 +69,7 @@ class DualSensor
       
       // MOVED: Now a class member so we can reset it during re-initialization
       bool _i2c_started = false;
-      int max_retries = 2; // Will attempt the read up to 3 times total
+      const int max_retries = 2; // Will attempt the read up to 3 times total
 
   public:
       // Initialize both sensors with retry logic capability 
@@ -188,17 +199,19 @@ DualSensor tempHumSensor;
 
 // Thermostat State
 struct repeating_timer thermoTimer; 
+volatile bool run_thermostat_check = false; // flag signalling need to read sensor in main loop
+// volatile keyword tells the compiler not to optimize this variable away, as it can change at any time via the timer interrupt
 float thermostat_temperature = 25.0; // Set a safe default
 float thermostat_margin = 0.5;
 SensorType thermostat_sensor = SENSOR_NONE;
 int thermostat_error_count = 0; // Resilience counter
-const int MAX_THERMO_ERRORS = 5; // Max consecutive errors before giving up
+const int MAX_THERMO_ERRORS = 3; // Max consecutive errors before giving up
 
 float tempC; // To store the temperature in C
 float humidity; // To store the humidity
 
 String cmdString = ""; // a String to hold incoming data
-bool cmdComplete = false; // whether the string is complete
+volatile bool cmdComplete = false; // whether the string is complete
 
 // Forward declarations
 void cool_down();
@@ -211,6 +224,10 @@ bool thermostat_timer_callback(struct repeating_timer *thermo);
 void heat_fast();
 void stop_fast_heater();
 #endif
+void heat_peltier();
+void listCommands();
+bool process_thermostat();
+
 
 
 void setup() {
@@ -255,7 +272,13 @@ void setup() {
 }
 
 void loop() {
-  
+  // Check if the timer signaled us to run the thermostat logic
+  if (run_thermostat_check) {
+      run_thermostat_check = false; // Reset the flag immediately
+      process_thermostat();         // all the talking to the I2C bus without interference
+  }
+
+  // check for commands
   if(cmdComplete) {
     // Process Command
     if(strncmp(cmdString.c_str(), "getTH", 5)==0) {
@@ -447,37 +470,47 @@ bool stop_thermostat(){
   return cancelled;
 }
 
-// RESILIENCE FIX 3: Fail-safe Callback
+// RESILIENCE FIX 3: Fail-safe Callback that does no i2c communication
 bool thermostat_timer_callback(struct repeating_timer *thermo) {
+  run_thermostat_check = true; // Signal the main loop to run the logic
+  return true; // Keep the timer running
+}
+
+
+bool process_thermostat() {
+  /*The system will aggressively try to recover itself, safely keep the heaters off while doing so, 
+  and shut down the automated thermostat if the hardware is truly offline.
+  */
   static sensors_event_t current_humidity, current_temp;
   bool success = false;
   
-  // 1. Attempt Read
+  // 1. attempt read
   if (thermostat_sensor >= 0)
     success = tempHumSensor.getEvent(thermostat_sensor, &current_humidity, &current_temp);
   else // this shouldn't actually happen because of extra line in enable_thermostat
     success = tempHumSensor.getEvent(&current_humidity, &current_temp); // populate temp and humidity objects with fresh data, legacy call
 
-  // 2. Handle FAILURE
+  // 2. handle failure
   if (!success) {
       thermostat_error_count++;
       
       // FAIL-SAFE ACTION: If we can't read temp, turn OFF heater immediately.
-      // Do not leave previous state active.
+      // Do NOT leave previous state active.
       peltier_standby(); 
       
       Serial.print("Thermostat Warning: Sensor Read Failed. (");
       Serial.print(thermostat_error_count);
-      Serial.println(")");
+      Serial.print("/"); Serial.print(MAX_THERMO_ERRORS); Serial.println(")");
 
       if (thermostat_error_count >= MAX_THERMO_ERRORS) {
           Serial.println("Thermostat CRITICAL: Too many errors. Stopping thermostat.");
-          cancel_repeating_timer(&thermoTimer); // Stop the timer
-          // Note: Returning false here usually stops the timer in RP2040 SDK, 
           // but cancelling explicitly is safer.
-          return false; 
+          // return false; // Note: Returning false here usually stops the timer in RP2040 SDK
+          // instead of returning false, we now need to cancel timer explicitly (becasue external function)
+          cancel_repeating_timer(&thermoTimer); // Stop the timer
+          return false ; // exit function, return false for "no success"
       }
-      return true; // Keep timer alive to retry next cycle
+      return false; // retry next cycle, return false for "no success"
   }
 
   // 3. Handle SUCCESS
@@ -503,7 +536,7 @@ bool thermostat_timer_callback(struct repeating_timer *thermo) {
   else {
     peltier_standby();
   }
-  return true;
+  return true; // return true for "success"
 }
 
 
