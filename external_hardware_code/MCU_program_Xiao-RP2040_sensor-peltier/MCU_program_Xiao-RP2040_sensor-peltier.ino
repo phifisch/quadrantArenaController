@@ -29,7 +29,7 @@ RESILIENCE UPGRADES:
 
 // I2C Settings
 #define I2C_RETRIES 10
-#define I2C_RETRY_DELAY_MS 500
+#define I2C_RETRY_DELAY_MS 50
 
 #include <Wire.h>
 #include <Arduino.h>
@@ -81,7 +81,7 @@ class DualSensor
           _i2c_started = true;
         }
         // Determine if we need to slow down clock for stability (Standard 100kHz)
-        Wire.setClock(100000);
+        Wire.setClock(50000);
 
         // --- Try to start AHT ---
         if (!aht_found) {
@@ -90,8 +90,10 @@ class DualSensor
              #endif
              aht_found = sensor_AHT21.begin(&Wire);
              if (aht_found) {
-                 Serial.println("SUCCESS: AHT21 found.");
-                 if (default_sensor_id == SENSOR_NONE) default_sensor_id = SENSOR_AHT21;
+                #if DEBUG
+                Serial.println("SUCCESS: AHT21 found.");
+                #endif
+                if (default_sensor_id == SENSOR_NONE) default_sensor_id = SENSOR_AHT21;
              }
         }
 
@@ -102,7 +104,9 @@ class DualSensor
             #endif
             sht_found = sensor_SHT41.begin(&Wire); 
             if (sht_found) {
+                #if DEBUG
                 Serial.println("SUCCESS: SHT41 found.");
+                #endif
                 if (default_sensor_id == SENSOR_NONE) {
                     Serial.println("--> Auto-switching default to SHT41.");
                     default_sensor_id = SENSOR_SHT41;
@@ -315,7 +319,9 @@ void loop() {
         }
         Serial.print("\n");
       } else {
-        Serial.println("Error: Failed to read sensor.");
+        Serial.print("Temperature [degC] = -273");
+        Serial.print("\tHumidity [%] = -1");
+        Serial.println("\tSensor = Failed to read sensor.");
       }
     }
     
@@ -454,19 +460,19 @@ void enable_thermostat() {
       thermostat_sensor = tempHumSensor.getDefaultID();
 
   if (thermostat_sensor == SENSOR_NONE) {
-      Serial.println("Thermostat Error: No Valid Sensor Selected");
+      Serial.println("Thermostat Error:\tNo Valid Sensor Selected");
       return;
   }
   
   thermostat_error_count = 0; // Reset error counter
-  Serial.print("Thermostat ENABLED. Target: "); Serial.println(thermostat_temperature);
+  Serial.print("Thermostat status:\tThermostat ENABLED, Target= "); Serial.println(thermostat_temperature);
   
   add_repeating_timer_ms(-4000, thermostat_timer_callback, NULL, &thermoTimer);
 }
 
 bool stop_thermostat(){
   bool cancelled = cancel_repeating_timer(&thermoTimer);
-  // Serial.println("Thermostat DISABLED.");
+  Serial.println("Thermostat status:\tThermostat DISABLED.");
   return cancelled;
 }
 
@@ -498,12 +504,12 @@ bool process_thermostat() {
       // Do NOT leave previous state active.
       peltier_standby(); 
       
-      Serial.print("Thermostat Warning: Sensor Read Failed. (");
+      Serial.print("Thermostat Warning:\tSensor Read Failed. (");
       Serial.print(thermostat_error_count);
       Serial.print("/"); Serial.print(MAX_THERMO_ERRORS); Serial.println(")");
 
       if (thermostat_error_count >= MAX_THERMO_ERRORS) {
-          Serial.println("Thermostat CRITICAL: Too many errors. Stopping thermostat.");
+          Serial.println("Thermostat ERROR:\tToo many errors. Stopping thermostat.");
           // but cancelling explicitly is safer.
           // return false; // Note: Returning false here usually stops the timer in RP2040 SDK
           // instead of returning false, we now need to cancel timer explicitly (becasue external function)
