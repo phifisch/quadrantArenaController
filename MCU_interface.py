@@ -3,7 +3,7 @@ import serial.tools.list_ports #needs separate, full import
 import time
 
 
-VALID_MCU_TYPES = ['XIAO_RP2040']
+VALID_MCU_TYPES = ['XIAO_RP2040', 'ARDUINO_MEGA', 'ARDUINO_UNO']
 
 
 def get_MCU(MCU_type: str = '', address: str = ''):
@@ -15,6 +15,8 @@ def get_MCU(MCU_type: str = '', address: str = ''):
             raise NotImplementedError(f"currently valid options are {VALID_MCU_TYPES}")
         if MCU_type == 'XIAO_RP2040':
             return Seeduino_Xiao_RP2040_MCU(address)
+        elif MCU_type in ('ARDUINO_MEGA', 'ARDUINO_UNO') :
+            return Arduino_MCU(address)
     elif address:
         try:
             return Generic_MCU(address)
@@ -83,7 +85,7 @@ class Seeduino_Xiao_RP2040_MCU(Generic_MCU):
         if not address:
             try:
                 address = self._detect_Xiao_port()
-                self.serob = serial.Serial(address)
+                self.serob = serial.Serial(address, baudrate=57600)
                 self.serob.close()
                 self.address = address
             except serial.serialutil.SerialException:
@@ -104,11 +106,8 @@ class Seeduino_Xiao_RP2040_MCU(Generic_MCU):
 
 
 class Arduino_MCU(Generic_MCU):
-    def __init__(self, address=None, timeout_s=1.5, baud=38400):
-        if self._initialized:
-            self.serob.close()
-            # return # allow user to modify object instead of refusing quietly
-        if address is None:
+    def __init__(self, address=None, timeout_s=1.5, baud=57600):
+        if not address:
             address = self._guess_Arduino_port()
         try:
             self.serob = serial.Serial(address, baudrate=baud, timeout=timeout_s, dsrdtr=True)
@@ -124,7 +123,7 @@ class Arduino_MCU(Generic_MCU):
 
     def _guess_Arduino_port(self) -> str :
         po = serial.tools.list_ports.comports()
-        arduport = tuple(filter(lambda p: 'Arduino' in p.manufacturer , po))
+        arduport = tuple(filter(lambda p: (p.manufacturer) and (p.manufacturer.startswith('Arduino')) , po))
         if len(arduport) == 0:
             raise NotConnectedException('no Arduino detected')
         return arduport[0].device
@@ -141,7 +140,10 @@ class Arduino_MCU(Generic_MCU):
     def __exit__(self,*args):
         time.sleep(0.05)
         if self.serob.in_waiting:
-            print(b'in __exit__: '+ self.serob.read_all())
+            self._leftover_bits = self.serob.read_all()
+            print(b'in __exit__: '+ self._leftover_bits)
+        else:
+            self._leftover_bits = b''
         self.serob.close()
 
 

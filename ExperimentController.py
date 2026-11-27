@@ -196,7 +196,10 @@ class ExperimentController():
                 if self.abort_flag.is_set():   raise AbortedExperiment_Exception
                 for rep in range(self.experParams['nRepeats']):
                     self._send_update('repeat', str(rep+1))
+                    #  DEBUG let me see what's wrong here
+                    print('orderfunc:', self._orderFunc)
                     sorting = self._orderFunc() # this needs work
+                    print('sorting:', sorting)
                     # intensities = intensities_ori.copy()
                     # pulseDur = pulseDur_ori.copy()
                     # pauseDur = pauseDur_ori.copy()

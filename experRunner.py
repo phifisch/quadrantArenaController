@@ -15,10 +15,10 @@ change_camera_recordings_dir(recordings_dir)
 
 
 # setup experiment parameters
-intensities_log2 = list(range(0,7,1))
-intensities = [2**it for it in intensities_log2]
-intensities.append(100)
-# intensities = [4, 16,100]
+# intensities_log2 = list(range(0,7,1))
+# intensities = [2**it for it in intensities_log2]
+# intensities.append(100)
+intensities = [4, 16, 100]
 
 # def inverter(size):
 #     """returns a list of numbers 0-<size>, first in order, then revrsing order every time"""
@@ -28,12 +28,13 @@ intensities.append(100)
 #         yield l[::-1]
 
 experParams = StimulationParams(
-    nRepeats=6,
+    nRepeats=10,
     intensities=intensities,
     pulseDuration=30,
     pauseDuration=30,
     # orderingFunction = Shuffler(len(intensities)),
     orderingFunction = Inverter(len(intensities)) ,
+    quadrant_patterns = ('1111', )
                     )
 
 """
@@ -52,12 +53,12 @@ experParams = StimulationParams(
 # time.sleep(60*6)
 
 
-vrc = VideoRecorder(exposure=1500., gamma=1.0)
+vrc = VideoRecorder(exposure=1450., gamma=1.0)
 
 logging.basicConfig(filename=os.path.splitext(vrc.out_filename)[0]+'.log', level=logging.INFO)
 vrc.enable_logging()
 
-envLogger = TempHumidLogger()
+envLogger = TempHumidLogger(MCU_type='XIAO_RP2040')
 envLogger.startLogging()
 
 expC = ExperimentController(experParams)

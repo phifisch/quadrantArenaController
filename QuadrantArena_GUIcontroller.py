@@ -427,19 +427,31 @@ class ExperimentApp:
         # recordings_dir = '/media/linlab/dataDrive/quadrantArena/data'
         recordings_dir = self.storage_location_var.get()
 
-        change_camera_recordings_dir(recordings_dir)
-        self.videoRecorder = VideoRecorder( **self.cameraParams )
-        if self._enable_camera_stream:
-            self.videoRecorder.enable_relaying_frames(self._camera_buffer, 4)
-            self._begin_camera_feed()
-            self.camera_feed_thread = threading.Thread(target=self._update_camera_feed, daemon=True) # daemon or not?
-
-        
-        # logging.basicConfig(filename=os.path.splitext(self.videoRecorder.out_filename)[0]+'.log', level=logging.INFO)
-        setup_logging(os.path.splitext(self.videoRecorder.out_filename)[0]+'.log')
-        
-        self.envLogger = TempHumidLogger(MCU_type='XIAO_RP2040')
-        self.envLogger.startLogging()
+        try:
+            change_camera_recordings_dir(recordings_dir)
+            self.videoRecorder = VideoRecorder( **self.cameraParams )
+            if self._enable_camera_stream:
+                self.videoRecorder.enable_relaying_frames(self._camera_buffer, 4)
+                # self._begin_camera_feed()
+                # self.camera_feed_thread = threading.Thread(target=self._update_camera_feed, daemon=True) # daemon or not?
+                # self.camera_feed_thread.start()
+                self.root.after(20,self._update_camera_feed)
+            
+            # logging.basicConfig(filename=os.path.splitext(self.videoRecorder.out_filename)[0]+'.log', level=logging.INFO)
+            setup_logging(os.path.splitext(self.videoRecorder.out_filename)[0]+'.log')
+            
+            try:
+                self.envLogger
+                # self.envLogger.logger = logging.getLogger()
+                if not hasattr(self, 'env_measurement_queue'):
+                    self.env_measurement_queue = queue.Queue(4) # make and pass a new queue
+                    self.envLogger.add_messaging_queue(self.env_measurement_queue)
+                # self.env_measurement_queue = queue.Queue(4) # make and pass a new queue
+                # self.envLogger.messaging_queue = self.env_measurement_queue
+            except AttributeError:
+                self.env_measurement_queue = queue.Queue(4) # make and pass a new queue
+                self.envLogger = TempHumidLogger(MCU_type='XIAO_RP2040', messaging_queue=self.env_measurement_queue)
+            self.envLogger.startLogging()
 
         self.videoRecorder.start_recording()
         # self.videoRecorder.enable_logging() # too many log entries are confusing and bloating, uncomment when needed
@@ -488,6 +500,7 @@ class ExperimentApp:
             elif msg['type'] == 'pause':
                 self.pause_dur_var.set("pause duration: " + msg['value']+ 's')
             elif msg['type'] == 'error': # not in use thus far
+                print("error found here")
                 messagebox.showerror("Experiment Error", msg['value'])
                 self._experiment_finished(aborted=True)
                 return # Stop polling                
@@ -624,9 +637,171 @@ class ExperimentApp:
 
     def report_callback_exception(self, *args):
         err = traceback.format_exception(*args)
-        messagebox.showerror('Exception',err)
+        print(err)
+        self._experiment_finished()
+        # self.custom_error_messagebox(*args)
+        self.custom_error_messagebox(*args)
+        # messagebox.showerror('Exception',err) # too small for complex error tracebacks
+
+    def custom_error_messagebox(self, err, windowsize='800x600'):
+        win = tk.Toplevel()
+        win.title('ERROR')
+        win.geometry(windowsize)        
+        try: # verify 'err' is the actual exception object
+            err_list= traceback.format_exception(err)
+            err_text = "\n".join(err_list)
+        except AttributeError:
+            # Fallback if err doesn't have traceback info (e.g. it's just a string)
+            err_text = str(err)
+
+        # use a Text widget for large content (Message is often too rigid)
+        # Text widget allows scrollbars
+        # err_mess = tk.Message(win, text=err_text)
+        err_mess = tk.Text(win, wrap="word", padx=10, pady=10)
+        err_mess.insert("1.0", err_text)
+        err_mess.config(state="disabled") # makes it read-only
+        err_mess.pack(fill="both", expand=True)
+        button = tk.Button(win, text="Dismiss", command=win.destroy)
+        button.pack()
 
 
+    def _begin_temperature_control(self):
+        # deal with hardware
+        self._enable_temperature = True
+        self.target_temp = tk.StringVar(value='25')
+        self.target_margin = tk.StringVar(value="0.5")
+        self._peltier = PeltierController( float(self.target_temp.get()), 
+                                            margin=float(self.target_margin.get()),
+                                            sensorInterface='aht21', 
+                                            MCU_type='XIAO_RP2040')
+
+        try:
+            self.envLogger
+        except AttributeError:
+            self.envLogger = TempHumidLogger(MCU_type='XIAO_RP2040')
+
+        # make the window
+        self._temp_control_window = tk.Toplevel(self.root)
+        self._temp_control_window.protocol("WM_DELETE_WINDOW", self._stop_temp_control)
+        self._temp_control_window.title('Set and monitor temperature')
+        self._temp_control_window.geometry('580x300')
+        # make the widgets: a frame for controls, a frame for temperature readings
+        # widgets for temperature control
+        self._temp_controls_frame = ttk.LabelFrame(self._temp_control_window, text="temperature control")
+        self._temp_controls_frame.pack(fill="x", padx=10, pady=5)
+
+        self.target_temp.trace_add("write", self._on_temp_setting_change) # only check if number
+        self.target_margin.trace_add("write", self._on_temp_setting_change) # only check if number
+        ttk.Label(self._temp_controls_frame, text='target temperature:').grid(row=1,column=0, sticky='w', padx=5, pady=2)
+        self._target_temp_entry = ttk.Entry(self._temp_controls_frame, textvariable=self.target_temp)
+        self._target_temp_entry.grid(row=1, column=1, padx=5, pady=2)
+        ttk.Label(self._temp_controls_frame, text='target temperature margin:').grid(row=2,column=0, sticky='w', padx=5, pady=2)
+        self._temp_margin_entry = ttk.Entry(self._temp_controls_frame, textvariable=self.target_margin)
+        self._temp_margin_entry.grid(row=2, column=1, padx=5, pady=2)
+        # buttons: "just heat", "stop", "just cool it", "start/stop thermostat"
+        self.heat_button = ttk.Button(self._temp_controls_frame, text='just heat (no limit)', command=(lambda : self._peltier.heat_up()))
+        self.cool_button = ttk.Button(self._temp_controls_frame, text='just cool (no limit)', command=lambda : self._peltier.cool_down())
+        self.thermostat_button = ttk.Button(self._temp_controls_frame, text='start thermostat (no limit)', command=self._start_thermostat)
+        self.stop_button = ttk.Button(self._temp_controls_frame, text='stop heating / cooling', command=self._stop_peltier)
+        self.heat_button.grid(row=3, column=0, sticky='ew', pady=2, padx=5)
+        self.cool_button.grid(row=3, column=1, sticky='ew', pady=2, padx=5)
+        self.thermostat_button.grid(row=3, column=2, columnspan=2, sticky='ew', padx=5)
+        self.stop_button.grid(row=5, column=0, columnspan=3, sticky='ew', padx=5, pady=5)
+
+        # widget for temperature sensor readout
+        
+        self._current_temp_readout = tk.StringVar(value="None")
+        self._current_humid_readout = tk.StringVar(value="None")
+        self._temp_readout_frame = ttk.LabelFrame(self._temp_control_window, text="current temperature sensor readout")
+        self._temp_readout_frame.pack(fill="x", padx=10, pady=5)
+        
+        ttk.Label(self._temp_readout_frame, text="current temperature read:").grid(row=0, column=0, sticky='w', padx=5, pady=2)
+        self._temp_readout_label = ttk.Label(self._temp_readout_frame, textvariable=self._current_temp_readout)
+        self._temp_readout_label.grid(row=0, column=1)
+        ttk.Label(self._temp_readout_frame, text="current humidity read:").grid(row=1, column=0, sticky='w', padx=5, pady=2)
+        self._humid_readout_label = ttk.Label(self._temp_readout_frame, textvariable=self._current_humid_readout)
+        self._humid_readout_label.grid(row=1, column=1)
+        self._temp_humid_extra_comments = tk.StringVar(value="") # empty space for extra comments like error reports or so
+        ttk.Label(self._temp_readout_frame, textvariable=self._temp_humid_extra_comments).grid(row=2,column=2, columnspan=2)
+
+        self.root.after(1000, self._update_temperature)
+
+
+    def _stop_peltier(self):
+        self._peltier.stop_thermostat()
+        self._peltier.stop_peltier()
+        tk.Button.config(self.thermostat_button, text="start thermostat", command=self._start_thermostat)
+
+    def _start_thermostat(self):
+        # assumes entries has been validated
+        target_temp = float(self._target_temp_entry.get())
+        target_margin = float(self._temp_margin_entry.get())
+        self._peltier.set_thermostat(target_temp, target_margin)
+        self._peltier.start_thermostat_MCU() # do it on MCU, reduce load on PC/USB
+        tk.Button.config(self.thermostat_button, text="stop thermostat", command=self._stop_peltier)
+
+    def _on_temp_setting_change(self):
+        """validates the values in the temperature control fields"""
+        self.thermostat_button.config(state=tk.DISABLED)
+        # validate temperature
+        try:
+            temp = float(self._target_temp_entry.get())
+            if temp < 10. or temp > 35:   raise ValueError("out of acceptable range")
+            self._target_temp_entry.config(style="TEntry")
+        except (ValueError, TypeError):
+            self._target_temp_entry.config(style="Error.TEntry")
+            return
+        except Exception as e:
+            self.catch_report_all_exceptions(e)
+            return
+
+        # validate margin
+        try:
+            margin = float(self._temp_margin_entry.get())
+            if margin < 0.05 or margin > 10.:   raise ValueError("out of acceptable range")
+            self._temp_margin_entry.config(style="TEntry")
+        except (ValueError, TypeError):
+            self._temp_margin_entry.config(style="Error.TEntry")
+            return
+        except Exception as e:
+            self.catch_report_all_exceptions(e)
+            return
+
+        self.thermostat_button.config(state=tk.NORMAL)        
+        
+        
+    def _stop_temp_control(self):
+        # Show a confirmation popup
+        # 'parent' ensures the popup appears over the temp window, not the main window
+        should_close = messagebox.askokcancel(
+            title="Stop Temperature Control?", 
+            message="Closing this window will turn off the heater/cooler and stop temperature regulation.\n\nAre you sure you want to proceed?",
+            parent=self._temp_control_window )
+        if should_close:
+            # Only run shutdown logic if user clicked "OK"
+            self._enable_temperature = False
+            self._stop_peltier()
+            self._temp_control_window.destroy()
+        else:
+            # If user clicked "Cancel", do nothing and return.
+            # The window stays open and the thermostat keeps running.
+            return
+
+    def _update_temperature(self):
+        if self._enable_temperature:
+            try:
+                if hasattr(self,'env_measurement_queue') and (self.env_measurement_queue.qsize() > 0):
+                    temp, humid = self.env_measurement_queue.get_nowait()['value']
+                else:
+                    temp, humid = self.envLogger.get_temp_humid()
+            except: # catch all to avoid getting hung up here
+                # pdb.set_trace()
+                temp, humid = ("NA", "NA") # dummy data for display
+            self._current_temp_readout.set(str(temp))
+            self._current_humid_readout.set(str(humid))
+            self.root.after(4000, self._update_temperature)
+
+import pdb
 # Main part of the application
 if __name__ == "__main__":
     root = tk.Tk()

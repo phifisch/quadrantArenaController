@@ -173,11 +173,12 @@ def diagonal_experiment_with_logging(ac, nRepeats, pulseDuration, pauseDuration,
 
 recordings_dir = '/run/media/dataDrive/quadrantArena/data'
 
-vrc = VideoRecorder(trimXsymmetric=240)
+# vrc = VideoRecorder(trimXsymmetric=240)
+vrc = VideoRecorder()
 
-logging.basicConfig(filename=os.path.join(recordings_dir, os.path.splitext(vrc.out_filename)[0]+'.log'),
-        level=logging.INFO)
-vrc.enable_logging()
+# logging.basicConfig(filename=os.path.join(recordings_dir, os.path.splitext(vrc.out_filename)[0]+'.log'),
+#         level=logging.INFO)
+# vrc.enable_logging()
 
 vrc.start_recording()
 
@@ -186,7 +187,7 @@ vrc.start_recording()
 # run(test_exp_with_logging)
 
 
-time.sleep(100)
+time.sleep(5)
 
 vrc.stop_recording()
 
