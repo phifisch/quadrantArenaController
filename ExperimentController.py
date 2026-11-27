@@ -74,6 +74,12 @@ class StimulationParams(dict): #instead of dataclass
             return self.nRepeats * maxFactor * (pulseDur+pauseDur) * len(self.quadrant_patterns)
         except KeyError:
             return 0.
+    def get_num_conditions(self) -> int :
+        """returns the number of conditions, assuming that only set of parameters has a set of values, apart from the quadrant pattern list"""
+        size = max([ len(var) for attrib, var in self.items()
+                            if isinstance(var, Iterable) and attrib!="quadrant_patterns" ], 
+                    default=1)
+        return size
 
 
 class Inverter:
@@ -81,7 +87,7 @@ class Inverter:
         # self.N = N
         self._i = 0
         self._l = list(range(N))
-    def __call__(self):
+    def __call__(self) -> list :
         self._i += 1
         if self._i % 2 == 1:
             return self._l
@@ -92,11 +98,20 @@ class Inverter:
 class Shuffler:
     def __init__(self, size): #slighlty messy, could use randint
         self._l = list(range(size))
-    def __call__(self):
+    def __call__(self) -> list :
         # while True:
         shuffle(self._l)
         return  self._l
 
+
+class VerbatimOrder:
+    def __init__(self, N):
+        self._i = 0
+        self._l = list(range(N))
+    def __call__(self) -> list :
+        return self._l
+
+    
 
 class ExperimentController():
     def __init__(self, params: dict|StimulationParams, abort_flag: threading.Event = None , progress_queue: queue.Queue = None):
@@ -109,9 +124,7 @@ class ExperimentController():
             raise KeyError('some mandatory fields are empty')
         
         if (not 'orderingFunction' in self.experParams) or (self.experParams['orderingFunction'] is None): #a callable for shuffling or otherwise sorting
-            size = max([ len(var) for var in self.experParams.values() 
-                            if isinstance(var, Iterable)], 
-                        default=1)
+            size = self.experParams.get_num_conditions()
             def deco(size):
                 def inner():
                     return list(range(size))
