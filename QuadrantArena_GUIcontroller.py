@@ -1,7 +1,7 @@
 #!/home/linlab/pyEnvs/rgbArena/bin/python
 
 import tkinter as tk
-from tkinter import ttk, messagebox, filedialog
+from tkinter import ttk, messagebox, filedialog, simpledialog
 # from dataclasses import dataclass, field
 import threading
 import time
@@ -40,6 +40,7 @@ class ExperimentApp:
         self.menubar.add_cascade(label="Extras", menu=extra_menu)
         extra_menu.add_command(label="Watch camera feed", command=self._begin_camera_feed)
         extra_menu.add_command(label="set/monitor temperature", command=self._begin_temperature_control)
+        extra_menu.add_command(label="select camera by serial number", command=self._set_camera_serialno)
         # extra_menu.add_separator()
         # --- End of Menu Bar ---
 
@@ -420,6 +421,20 @@ class ExperimentApp:
                                             initialdir='/media/linlab/dataDrive/quadrantArena/data')
         if directory: # User selected a directory and didn't cancel
             self.storage_location_var.set(directory)
+
+    def _set_camera_serialno(self):
+        """from a menu point, let's pop up a window where user can type the serial number of camera he wants to use. 
+        User can go look up serial numbers in SpinView program instead of implementing a list of possibilities (not trivial)"""
+        # simpledialog.askstring creates a clean, native pop-up input box
+        serialNo = simpledialog.askstring(
+            "Camera Settings", 
+            "Enter Camera Serial Number (leave empty for default):", 
+            parent=self.root
+        )   
+        # if serialNo: # no need to check, leave empty to use a default
+        # self.camera_serial = serial.strip()
+        self.cameraParams['serial_number'] = serialNo.strip()
+        print(f"Camera serial number set to: {self.cameraParams['serial_number']}")
 
     def _begin_camera_feed(self):
         self._enable_camera_stream = True
