@@ -294,29 +294,63 @@ class VideoRecorder_FLIR():
         # Get current library version
         version = self.camSystem.GetLibraryVersion()
         print('Library version: %d.%d.%d.%d' % (version.major, version.minor, version.type, version.build))
+        
         # Retrieve list of cameras from the system
         cam_list = self.camSystem.GetCameras()
         num_cameras = cam_list.GetSize()
+
         if num_cameras == 0:
             raise Exception("No camera found by Spinnaker!")
-        if num_cameras > 1:
-            # Clear camera list before releasing system
+
+        # Optional: Pass a specific serial number via kwargs (e.g., serial_number="24236399")
+        target_serial = kwargs.get('serial_number', None)
+        target_model = kwargs.get('camera_model', 'Firefly') # default to a Firefly camera
+        self.cam = None
+
+        try:
+            if num_cameras == 1:
+                # If only one camera is plugged in, use it directly
+                self.cam = cam_list.GetByIndex(0)
+            else:
+                print(f"Multiple cameras detected ({num_cameras}). Inspecting devices:")
+                for i in range(num_cameras):
+                    cam_candidate = cam_list.GetByIndex(i)
+                    nodemap = cam_candidate.GetTLDeviceNodeMap()
+                    
+                    # Retrieve serial number and model name safely
+                    serial_node = PySpin.CStringPtr(nodemap.GetNode("DeviceSerialNumber"))
+                    serial = serial_node.GetValue() if PySpin.IsAvailable(serial_node) and PySpin.IsReadable(serial_node) else "Unknown"
+                    
+                    model_node = PySpin.CStringPtr(nodemap.GetNode("DeviceModelName"))
+                    model = model_node.GetValue() if PySpin.IsAvailable(model_node) and PySpin.IsReadable(model_node) else "Unknown"
+                    
+                    print(f"  [{i}] Model: {model}, Serial: {serial}")
+                    
+                    # Match logic: 
+                    # 1. Match explicit target serial if provided
+                    # 2. Automatically fallback to picking the 'Firefly' if no serial was specified
+                    if target_serial and str(serial) == str(target_serial):
+                        self.cam = cam_candidate
+                        break
+                    elif (not target_serial) and (target_model in model):
+                        self.cam = cam_candidate
+                        break
+
+                if self.cam is None:
+                    raise ValueError(
+                        f"Multiple cameras detected, but none matched the target serial '{target_serial}' "
+                        f"or automatically matched 'Firefly'. Please pass a valid 'serial_number' argument."
+                )
+
+            # Initialize camera
+            self.cam.Init()
+
+            self.exposure_us = kwargs.get('exposure', 1450.)
+            self.gamma = kwargs.get('gamma', 1.)
+
+        finally:
             cam_list.Clear()
-            raise NotImplementedError(f"So far, this code can only deal with asingle connected camera, but {num_cameras} were detected")
-
-        self.cam = cam_list[0]
-        cam_list.Clear()
-
-        # self.nodemap_tldevice = self.cam.GetTLDeviceNodeMap()
-
-        # Create ImageProcessor instance for post processing images
-        # self.processor = PySpin.ImageProcessor()
-
-        # Initialize camera
-        self.cam.Init()
-
-        self.exposure_us = kwargs.get('exposure', 1450.)
-        self.gamma = kwargs.get('gamma', 1.)
+        
         return
 
 

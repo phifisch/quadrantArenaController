@@ -1,7 +1,7 @@
 #!/home/linlab/pyEnvs/rgbArena/bin/python
 
 import tkinter as tk
-from tkinter import ttk, messagebox, filedialog
+from tkinter import ttk, messagebox, filedialog, simpledialog
 # from dataclasses import dataclass, field
 import threading
 import time
@@ -40,6 +40,7 @@ class ExperimentApp:
         self.menubar.add_cascade(label="Extras", menu=extra_menu)
         extra_menu.add_command(label="Watch camera feed", command=self._begin_camera_feed)
         extra_menu.add_command(label="set/monitor temperature", command=self._begin_temperature_control)
+        extra_menu.add_command(label="select camera by serial number", command=self._set_camera_serialno)
         # extra_menu.add_separator()
         # --- End of Menu Bar ---
 
@@ -61,6 +62,7 @@ class ExperimentApp:
         self.intensities_var = tk.StringVar(value="0.0")
         self.pulse_durations_var = tk.StringVar(value="30.0")
         self.pause_durations_var = tk.StringVar(value="30.0")
+        self.arena_patterns_var = tk.StringVar(value="1010, 0101")
         self.background_ir_var = tk.StringVar(value="20.")
         self.total_time_var = tk.StringVar(value="Total Est. Time: 00:00:00")
         self.exposure_us_var = tk.StringVar(value="1450.")
@@ -71,6 +73,7 @@ class ExperimentApp:
         self.intensities_var.trace_add("write", self._on_param_change)
         self.pulse_durations_var.trace_add("write", self._on_param_change)
         self.pause_durations_var.trace_add("write", self._on_param_change)
+        self.arena_patterns_var.trace_add("write", self._on_param_change)
         self.reorder_method_var = tk.StringVar(value="None")
         self.background_ir_var.trace_add("write", self._on_param_change) # Also validate this one
         self.exposure_us_var.trace_add("write", self._on_param_change) # Also validate this one
@@ -117,20 +120,25 @@ class ExperimentApp:
             state="readonly"  # User can't type a custom value
         )
 
+        # --- add: arena patterns
+        ttk.Label(self.settings_frame, text="arena patterns (e.g. 1010) (comma-separated):").grid(row=5, column=0, sticky="w", padx=5, pady=2)
+        self.patterns_entry = ttk.Entry(self.settings_frame, textvariable=self.arena_patterns_var)
+
+
         # Background IR %
-        ttk.Label(self.settings_frame, text="Background IR %:").grid(row=5, column=0, sticky="w", padx=5, pady=2)
+        ttk.Label(self.settings_frame, text="Background IR %:").grid(row=6, column=0, sticky="w", padx=5, pady=2)
         self.background_ir_entry = ttk.Entry(self.settings_frame, textvariable=self.background_ir_var)
 
         # --- Total Time Label ---
         self.total_time_label = ttk.Label(self.settings_frame, textvariable=self.total_time_var,
-                                          font=('TkDefaultFont', 9, 'italic'), foreground="blue").grid(row=6, column=0, sticky="w", padx=5, pady=4)
+                                          font=('TkDefaultFont', 9, 'italic'), foreground="blue").grid(row=7, column=0, sticky="w", padx=5, pady=4)
         # button for setting IR live        
         self.update_IR_button = ttk.Button(self.settings_frame, text='set IR now', command=self._set_IR_intensity)
         # Camera exposure in micorseconds
-        ttk.Label(self.settings_frame, text="camera exposure [µs]: ").grid(row=7, column=0, sticky="w", padx=5, pady=2)
+        ttk.Label(self.settings_frame, text="camera exposure [µs]: ").grid(row=8, column=0, sticky="w", padx=5, pady=2)
         self.exposure_us_entry = ttk.Entry(self.settings_frame, textvariable=self.exposure_us_var)
         # camera acquisition gamma value
-        ttk.Label(self.settings_frame, text="camera gamma: ").grid(row=8, column=0, sticky="w", padx=5, pady=2)
+        ttk.Label(self.settings_frame, text="camera gamma: ").grid(row=9, column=0, sticky="w", padx=5, pady=2)
         self.camera_gamma_entry = ttk.Entry(self.settings_frame, textvariable=self.camera_gamma_var)
 
         # --- Right Panel: Progress ---
@@ -161,7 +169,7 @@ class ExperimentApp:
         self.settings_frame.grid(row=0, column=0, padx=10, pady=10, sticky="nsew")
         for i, widget in enumerate([self.n_repeats_entry, self.intensities_entry,
                                     self.pulse_durations_entry, self.pause_durations_entry,
-                                    self.reorder_method_combo, self.background_ir_entry ]):
+                                    self.reorder_method_combo, self.patterns_entry, self.background_ir_entry ]):
             widget.grid(row=i, column=1, sticky="ew", padx=5, pady=2)
         self.update_IR_button.grid(row=i+1, column=1, sticky = 'w', padx=40, pady=2)
         self.exposure_us_entry.grid(row=i+2, column=1, sticky="ew", padx=5, pady=2)
@@ -181,6 +189,9 @@ class ExperimentApp:
 
     def _verify_str_is_valid_list(self, paramstr: str) -> True:
         return (not bool(len(paramstr.strip(' 0123456789.,[]'))))
+
+    def _verify_arena_pattern_str_list(self, paramstr: str) -> True :
+        return (not bool(len(paramstr.strip(' 01,[]'))))
     
     def _format_seconds_to_hms(self, total_seconds):
         """Helper to format seconds into HH:MM:SS string."""
@@ -222,6 +233,8 @@ class ExperimentApp:
             self.intensities_entry.config(style="Error.TEntry")
             all_valid = False
             n_intensities = 0
+        except Exception as e:
+            self.catch_report_all_exceptions(e)
 
         # --- Validate Pulse durations ---
         try:
@@ -256,6 +269,23 @@ class ExperimentApp:
             self.pause_durations_entry.config(style="Error.TEntry")
             all_valid = False
             pause_dur = 0.0
+        except Exception as e:
+            self.catch_report_all_exceptions(e)
+
+        # --- validate arena patterns
+        try:
+            patterns_str = self.arena_patterns_var.get()
+            if not self._verify_arena_pattern_str_list(patterns_str):
+                raise ValueError('Arena patterns have wrong format! Use only 1s, 0s and commas')
+            patterns = [x.strip() for x in patterns_str.split(',') if x.strip(' []')]
+            if not patterns:
+                raise ValueError('Quadrant patterns can not be empty')
+            elif any([len(p)!=4 for p in patterns]):
+                raise ValueError('All patterns should be 4 characters long')
+            self.patterns_entry.config(style="TEntry")
+        except (ValueError, TypeError):
+            self.patterns_entry.config(style="Error.TEntry")
+            all_valid = False
         except Exception as e:
             self.catch_report_all_exceptions(e)
 
@@ -311,12 +341,14 @@ class ExperimentApp:
             reorder_method = Shuffler(len(intensities))
 
         # If we get here, all inputs are valid
-        self.start_button.config(state=tk.NORMAL)
+        if not self._experiment_running:
+            self.start_button.config(state=tk.NORMAL)
         self.experiment_parameters.nRepeats = n_repeats
         self.experiment_parameters.intensities = intensities
         self.experiment_parameters.pulseDuration = pulse_durations if len(pulse_durations)>1 else pulse_durations[0]
         self.experiment_parameters.pauseDuration = pause_durations if len(pause_durations)>1 else pause_durations[0]
         self.experiment_parameters.orderingFunction = reorder_method
+        self.experiment_parameters.quadrant_patterns = patterns
 
         # --- Perform Calculation ---
         # total_stimulations = n_repeats * n_intensities
@@ -390,6 +422,20 @@ class ExperimentApp:
         if directory: # User selected a directory and didn't cancel
             self.storage_location_var.set(directory)
 
+    def _set_camera_serialno(self):
+        """from a menu point, let's pop up a window where user can type the serial number of camera he wants to use. 
+        User can go look up serial numbers in SpinView program instead of implementing a list of possibilities (not trivial)"""
+        # simpledialog.askstring creates a clean, native pop-up input box
+        serialNo = simpledialog.askstring(
+            "Camera Settings", 
+            "Enter Camera Serial Number (leave empty for default):", 
+            parent=self.root
+        )   
+        # if serialNo: # no need to check, leave empty to use a default
+        # self.camera_serial = serial.strip()
+        self.cameraParams['serial_number'] = serialNo.strip()
+        print(f"Camera serial number set to: {self.cameraParams['serial_number']}")
+
     def _begin_camera_feed(self):
         self._enable_camera_stream = True
         # self._camera_buffer = queue.Queue(maxsize=5)
@@ -446,6 +492,7 @@ class ExperimentApp:
         # if params is None:
         #     return
         params = self.experiment_parameters
+        print(params)
         if not str(params): # no parameters inside
             return
 
