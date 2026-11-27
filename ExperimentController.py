@@ -9,6 +9,7 @@ import threading
 import queue
 from random import shuffle
 import os
+import traceback
 
 __all__ = ['StimulationParams', 'Inverter', 'Shuffler', 'ExperimentController', 'setup_logging']
 
@@ -35,12 +36,12 @@ def setup_logging(logfile_path: str) -> None:
     logger.addHandler(file_handler)
     
     # OPTIONAL: Also add a console logger for debugging
-    # console_handler = logging.StreamHandler()
-    # console_handler.setLevel(logging.INFO) # Or logging.DEBUG
+    console_handler = logging.StreamHandler()
+    console_handler.setLevel(logging.DEBUG) # Or logging.DEBUG
     # console_handler.setFormatter(formatter)
     # Only add console handler if one doesn't already exist
-    # if not any((isinstance(h, logging.StreamHandler) for h in logger.handlers)):
-    #     logger.addHandler(console_handler)
+    if not any((isinstance(h, logging.StreamHandler) for h in logger.handlers)):
+        logger.addHandler(console_handler)
 
 
 
@@ -52,11 +53,13 @@ class StimulationParams(dict): #instead of dataclass
     pauseDuration: float
     orderingFunction: callable #function that arranges the intensities, called in each repeat
     backgroundIRintensity: int = 20
+    quadrant_patterns: tuple[str] = ('1010', '0101')
     # def __getitem__ (self, name):
     #     return getattr(self,name)
     def __getattr__(self,name):
         return self[name]
     def __setattr__(self, name, value):
+        # self[name] = value
         self[name] = value
     def __repr__(self):
         return ' '.join([f'{key}={value}' for key,value in self.items()])
@@ -67,8 +70,8 @@ class StimulationParams(dict): #instead of dataclass
                             if isinstance(var,(list,tuple)) ))
             pulseDur = sum(self.pulseDuration)/len(self.pulseDuration) if isinstance(self.pulseDuration, (list,tuple)) else self.pulseDuration
             pauseDur = sum(self.pauseDuration)/len(self.pauseDuration) if isinstance(self.pauseDuration, (list,tuple)) else self.pauseDuration
-            # print (self.nRepeats, maxFactor, pulseDur, pauseDur)
-            return self.nRepeats * maxFactor * (pulseDur+pauseDur)
+            # logging.debug (self.nRepeats, maxFactor, pulseDur, pauseDur)
+            return self.nRepeats * maxFactor * (pulseDur+pauseDur) * len(self.quadrant_patterns)
         except KeyError:
             return 0.
 
@@ -96,7 +99,7 @@ class Shuffler:
 
 
 class ExperimentController():
-    def __init__(self, params, abort_flag: threading.Event = None , progress_queue: queue.Queue = None):
+    def __init__(self, params: dict|StimulationParams, abort_flag: threading.Event = None , progress_queue: queue.Queue = None):
         if isinstance(params, dict):
             self.experParams = StimulationParams(params)
         else:
@@ -123,7 +126,7 @@ class ExperimentController():
         if progress_queue: # a sign that we're using the GUI
             self.progress_queue = progress_queue
             self.abort_flag = abort_flag
-            print("initiated with threading and queue")
+            logging.debug("initiated with threading and queue")
         else:
             self._send_update = lambda *args: None # dummy function
             self.abort_flag = threading.Event() # just make one that's never used
@@ -213,45 +216,49 @@ class ExperimentController():
                         self._send_update('intensity', str(intens))
                         self._send_update('pulse', str(pulse))
                         self._send_update('pause', str(pause))
-                        time.sleep(pause)
                         if self.abort_flag.is_set():   raise AbortedExperiment_Exception
 
-                        # print(f'timestamp\t{datetime.now().strftime('%H:%M:%S.%f')}\tintensity={intens}')
-                        print(f"{datetime.now().strftime('%H:%M:%S.%f')} intensity={intens} pattern=1010")
-                        logging.info(f"lightCmd\ttime={datetime.now().strftime('%H:%M:%S.%f')} intensity={intens} pattern=1010")
-                        self._send_update('light', 'ON at 1010')
-                        ac.red_target(intens, '1010')
-                        ac.on()
-                        time.sleep(pulse)
-                        if self.abort_flag.is_set():   raise AbortedExperiment_Exception
-                        ac.off()
-                        ac.red_all(0)
-                        # logging.info(f'{datetime.now()}\tintensity=0')
-                        logging.info(f"lightCmd\ttime={datetime.now().strftime('%H:%M:%S.%f')} intensity=0, pattern=1010")
-                        self._send_update('light', 'light OFF')
+                        for current_pattern in self.experParams['quadrant_patterns']:
 
-                        if self.abort_flag.is_set():   raise AbortedExperiment_Exception
-                        time.sleep(pause)
-                        if self.abort_flag.is_set():   raise AbortedExperiment_Exception
-                        # print(f'{datetime.now()}\tintensity={intens}')
-                        print(f"{datetime.now().strftime('%H:%M:%S.%f')} intensity={intens} pattern=0101")
-                        logging.info(f"lightCmd\ttime={datetime.now().strftime('%H:%M:%S.%f')} intensity={intens} pattern=0101")
-                        self._send_update('light', 'ON at 0101')
-                        ac.red_target(intens, '0101')
-                        ac.on()
-                        if self.abort_flag.is_set():   raise AbortedExperiment_Exception
-                        time.sleep(pulse)
-                        ac.off()
-                        ac.red_all(0)
-                        if self.abort_flag.is_set():   raise AbortedExperiment_Exception
-                        logging.info(f"lightCmd\ttime={datetime.now().strftime('%H:%M:%S.%f')} intensity=0 pattern=0101")
-                        self._send_update('light', 'light OFF')
+                            time.sleep(pause)
+                            if self.abort_flag.is_set():   raise AbortedExperiment_Exception
+                            # logging.debug(f'timestamp\t{datetime.now().strftime('%H:%M:%S.%f')}\tintensity={intens}')
+                            logging.debug(f"{datetime.now().strftime('%H:%M:%S.%f')} intensity={intens} pattern={current_pattern}")
+                            logging.info(f"lightCmd\ttime={datetime.now().strftime('%H:%M:%S.%f')} intensity={intens} pattern={current_pattern}")
+                            self._send_update('light', f'ON at {current_pattern}')
+                            ac.red_target(intens, current_pattern)
+                            ac.on()
+                            time.sleep(pulse)
+                            if self.abort_flag.is_set():   raise AbortedExperiment_Exception
+                            ac.off()
+                            ac.red_all(0)
+                            # logging.info(f'{datetime.now()}\tintensity=0')
+                            logging.info(f"lightCmd\ttime={datetime.now().strftime('%H:%M:%S.%f')} intensity=0, pattern={current_pattern}")
+                            self._send_update('light', 'light OFF')
+
+                        # if self.abort_flag.is_set():   raise AbortedExperiment_Exception
+                        # time.sleep(pause)
+                        # if self.abort_flag.is_set():   raise AbortedExperiment_Exception
+                        # # logging.debug(f'{datetime.now()}\tintensity={intens}')
+                        # logging.debug(f"{datetime.now().strftime('%H:%M:%S.%f')} intensity={intens} pattern=0101")
+                        # logging.info(f"lightCmd\ttime={datetime.now().strftime('%H:%M:%S.%f')} intensity={intens} pattern=0101")
+                        # self._send_update('light', 'ON at 0101')
+                        # ac.red_target(intens, '0101')
+                        # ac.on()
+                        # if self.abort_flag.is_set():   raise AbortedExperiment_Exception
+                        # time.sleep(pulse)
+                        # ac.off()
+                        # ac.red_all(0)
+                        # if self.abort_flag.is_set():   raise AbortedExperiment_Exception
+                        # logging.info(f"lightCmd\ttime={datetime.now().strftime('%H:%M:%S.%f')} intensity=0 pattern=0101")
+                        # self._send_update('light', 'light OFF')
             
         except AbortedExperiment_Exception: # this is just to get out of inner loop
             logging.info("status\taborted by user")
             self._send_update('status', 'aborted') # signal to GUI controller in case
         except Exception as e: # report everythin else
-            logging.info(f"status\taborted by error <{str(e)}>")
+            logging.info(f"status\taborted by error in ExperimentController: <{str(e)}>")
+            logging.error("error\t"+traceback.format_exc())
             self._send_update('status', 'aborted') 
         else:
             self._send_update('status', 'finished')
