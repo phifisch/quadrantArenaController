@@ -4,6 +4,7 @@ from datetime import datetime
 import time
 import queue # only imported for type hint
 import MCU_interface
+import traceback
 
 
 

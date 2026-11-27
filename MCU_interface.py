@@ -40,7 +40,7 @@ class Generic_MCU:
             self.address = address
         except serial.serialutil.SerialException:
             raise NotConnectedException('Invalid address')
-        self._wait_interval = 0.002 # 2ms wait after opening the connection
+        self._wait_interval = 0.003 # 3ms wait after opening the connection
         self.serob.timeout = 1.
         # self.timeout_interal = 1.
 
@@ -95,6 +95,7 @@ class Seeduino_Xiao_RP2040_MCU(Generic_MCU):
             self.serob.close()
             self.address = address
         self._wait_interval = 0.002 # 2ms wait after opening the connection
+        self.serob.timeout = 1.
 
     def _detect_Xiao_port(self) -> str :
         po = serial.tools.list_ports.comports()
