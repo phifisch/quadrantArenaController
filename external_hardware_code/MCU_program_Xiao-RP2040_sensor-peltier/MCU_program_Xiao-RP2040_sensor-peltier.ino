@@ -25,7 +25,9 @@ RESILIENCE UPGRADES:
 
 #define HEATER_ADDED  true
 #define FAST_HEATER_MARGIN  0.8 
-#define HEATER_ENABLE_PIN    D3
+#define HEATER_ENABLE_PIN    D9
+
+#define AIRFLOW_SENSOR_PIN  A3
 
 // I2C Settings
 #define I2C_RETRIES 10
@@ -231,6 +233,7 @@ void stop_fast_heater();
 void heat_peltier();
 void listCommands();
 bool process_thermostat();
+void get_airflow();
 
 
 
@@ -393,6 +396,10 @@ void loop() {
       cmdString = ""; cmdComplete = false;
       list_commands_to_serial();
     }
+    else if (strncmp(cmdString.c_str(), "getFlow", 7) == 0) {
+      cmdString = ""; cmdComplete = false;
+      get_airflow();
+    }
     else {
       // Ignore empty newlines
       if (cmdString.length() > 1) Serial.println("Unknown command");
@@ -413,6 +420,12 @@ void serialEvent() {
     if (inChar == '\n')
       cmdComplete = true;
   }
+}
+
+void get_airflow() {
+  int val = analogRead(AIRFLOW_SENSOR_PIN);
+  Serial.print("voltage_integer=");
+  Serial.println(val);
 }
 
 void cool_down() {
